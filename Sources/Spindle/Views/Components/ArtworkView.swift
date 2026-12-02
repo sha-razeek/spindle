@@ -7,7 +7,7 @@ public struct ArtworkView: View {
     var size: CGFloat = 48
 
     @State private var image: NSImage?
-    @State private var isLoading = false
+    @State private var loadedSongID: String?
 
     public init(song: Song?, cornerRadius: CGFloat = 8, size: CGFloat = 48) {
         self.song = song
@@ -17,15 +17,28 @@ public struct ArtworkView: View {
         if let s = song {
             if size <= 400, let cached = ArtworkLoader.shared.cachedThumbnail(for: s) {
                 _image = State(initialValue: cached)
+                _loadedSongID = State(initialValue: s.id)
             } else if let cached = ArtworkLoader.shared.cachedImage(for: s) {
                 _image = State(initialValue: cached)
+                _loadedSongID = State(initialValue: s.id)
             }
         }
     }
 
+    private var displayedImage: NSImage? {
+        guard let song = song else { return nil }
+        if loadedSongID == song.id {
+            return image
+        }
+        if size <= 400, let cached = ArtworkLoader.shared.cachedThumbnail(for: song) {
+            return cached
+        }
+        return ArtworkLoader.shared.cachedImage(for: song)
+    }
+
     public var body: some View {
         ZStack {
-            if let image = image {
+            if let image = displayedImage {
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
@@ -55,17 +68,24 @@ public struct ArtworkView: View {
     private func loadArtwork() async {
         guard let song = song else {
             image = nil
+            loadedSongID = nil
             return
         }
 
-        if image != nil { return }
+        if loadedSongID == song.id && image != nil { return }
 
         if size <= 400, let cached = ArtworkLoader.shared.cachedThumbnail(for: song) {
             self.image = cached
+            self.loadedSongID = song.id
             return
         } else if let cached = ArtworkLoader.shared.cachedImage(for: song) {
             self.image = cached
+            self.loadedSongID = song.id
             return
+        }
+
+        if loadedSongID != song.id {
+            self.image = nil
         }
 
         let loaded: NSImage?
@@ -74,6 +94,8 @@ public struct ArtworkView: View {
         } else {
             loaded = await ArtworkLoader.shared.loadArtwork(for: song)
         }
+        guard !Task.isCancelled, self.song?.id == song.id else { return }
         self.image = loaded
+        self.loadedSongID = song.id
     }
 }

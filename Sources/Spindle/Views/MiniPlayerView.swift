@@ -353,10 +353,9 @@ public struct MiniPlayerView: View {
             self.artworkImage = cached
             return
         }
-        if let loaded = await ArtworkLoader.shared.loadThumbnail(for: song, maxPixelSize: 380) {
-            guard !Task.isCancelled else { return }
-            self.artworkImage = loaded
-        }
+        let loaded = await ArtworkLoader.shared.loadThumbnail(for: song, maxPixelSize: 380)
+        guard !Task.isCancelled, currentSong?.id == song.id else { return }
+        self.artworkImage = loaded
     }
 }
 

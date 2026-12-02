@@ -433,9 +433,9 @@ public struct TurntableDeckView: View {
             self.artworkImage = cached
             return
         }
-        if let loaded = await ArtworkLoader.shared.loadArtwork(for: song) {
-            self.artworkImage = loaded
-        }
+        let loaded = await ArtworkLoader.shared.loadArtwork(for: song)
+        guard !Task.isCancelled, currentSong?.id == song.id else { return }
+        self.artworkImage = loaded
     }
 }
 
