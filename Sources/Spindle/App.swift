@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 window.titlebarSeparatorStyle = .none
                 window.toolbar?.showsBaselineSeparator = false
                 window.styleMask.insert(.fullSizeContentView)
+                window.toolbarStyle = .unified
             }
         }
     }

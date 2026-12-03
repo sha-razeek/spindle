@@ -31,8 +31,16 @@ public struct TurntableDeckView: View {
         self.onEject = onEject
     }
 
+    private var displayedSong: Song? {
+        guard let album = album else { return player.currentSong }
+        if let playing = player.currentSong, album.songs.contains(where: { $0.id == playing.id }) {
+            return playing
+        }
+        return album.songs.first ?? album.representativeSong
+    }
+
     private var currentSong: Song? {
-        player.currentSong ?? album?.representativeSong
+        displayedSong
     }
 
     public var body: some View {
@@ -121,7 +129,7 @@ public struct TurntableDeckView: View {
                     .frame(width: deckFrameWidth, height: sleeveSize, alignment: .leading)
                     .transition(.opacity.combined(with: .scale(scale: 0.94)))
 
-                    // MARK: - Album Details (Left-aligned directly beneath album sleeve)
+                    // MARK: - Song Details (Left-aligned directly beneath album sleeve)
                     VStack(alignment: .leading, spacing: detailSpacing) {
                         HStack(spacing: 6) {
                             if isPlaying {
@@ -135,21 +143,27 @@ public struct TurntableDeckView: View {
                                 .foregroundColor(.white.opacity(0.70))
                         }
 
-                        Text(album.title)
+                        Text(displayedSong?.title ?? album.title)
                             .font(.system(size: titleSize, weight: .bold))
                             .foregroundColor(.white)
                             .lineLimit(1)
 
-                        Text(album.artistName)
+                        Text(displayedSong?.artistName ?? album.artistName)
                             .font(.system(size: artistSize, weight: .medium))
                             .foregroundColor(.white.opacity(0.85))
                             .lineLimit(1)
 
                         HStack(spacing: 8) {
+                            if let songTitle = displayedSong?.title,
+                               songTitle.localizedCaseInsensitiveCompare(album.title) != .orderedSame {
+                                Text(album.title)
+                                    .lineLimit(1)
+                                Text("•")
+                            }
                             if album.year > 0 {
                                 Text(String(album.year))
+                                Text("•")
                             }
-                            Text("•")
                             Text("\(album.trackCount) tracks")
                             Text("•")
                             Text(album.formattedDuration)
@@ -176,7 +190,7 @@ public struct TurntableDeckView: View {
             .padding(.leading, leftPadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
-        .task(id: album?.id) {
+        .task(id: displayedSong?.id ?? album?.id) {
             await loadArtwork()
         }
     }

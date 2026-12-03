@@ -3,16 +3,27 @@ import AppKit
 
 public struct NowPlayingBar: View {
     @ObservedObject var player: AudioPlayer
+    @ObservedObject var playlistManager: PlaylistManager
+    var library: LibraryManager? = nil
     var onExpand: (() -> Void)? = nil
 
     @State private var showQueuePopover: Bool = false
+    @State private var showAddToPlaylistPopover: Bool = false
     @State private var isHoveringThumbnail: Bool = false
 
     // Volume control expansion state (only expanded when clicked)
     @State private var isVolumeExpanded: Bool = false
 
-    public init(player: AudioPlayer, onExpand: (() -> Void)? = nil) {
+    @MainActor
+    public init(
+        player: AudioPlayer,
+        playlistManager: PlaylistManager? = nil,
+        library: LibraryManager? = nil,
+        onExpand: (() -> Void)? = nil
+    ) {
         self.player = player
+        self.playlistManager = playlistManager ?? .shared
+        self.library = library
         self.onExpand = onExpand
     }
 
@@ -173,6 +184,8 @@ public struct NowPlayingBar: View {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString("\(song.artistName) - \(song.title)", forType: .string)
                         }
+                        Divider()
+                        AddToPlaylistContextMenu(song: song, playlistManager: playlistManager)
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -244,8 +257,33 @@ public struct NowPlayingBar: View {
                     )
                     .transition(.opacity.combined(with: .scale(scale: 0.95)))
                 } else {
-                    // MARK: - Idle Icons: Queue & Speaker Icon (Image 2)
+                    // MARK: - Idle Icons: Add to Playlist, Queue, Mini Player & Speaker Icon
                     HStack(spacing: 8) {
+                        // Add to Playlist button
+                        Button {
+                            if player.currentSong != nil {
+                                showAddToPlaylistPopover.toggle()
+                            }
+                        } label: {
+                            Image(systemName: "text.badge.plus")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundColor(showAddToPlaylistPopover ? .accentColor : .secondary)
+                                .frame(width: 20, height: 20)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(player.currentSong == nil)
+                        .opacity(player.currentSong == nil ? 0.45 : 1.0)
+                        .help("Add to Playlist")
+                        .popover(isPresented: $showAddToPlaylistPopover, arrowEdge: .top) {
+                            if let song = player.currentSong {
+                                AddToPlaylistPopoverView(
+                                    song: song,
+                                    playlistManager: playlistManager,
+                                    library: library
+                                )
+                            }
+                        }
+
                         // Up Next Queue button
                         Button {
                             showQueuePopover.toggle()
@@ -290,11 +328,11 @@ public struct NowPlayingBar: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.95)))
                 }
             }
-            .frame(width: isVolumeExpanded ? 140 : 108, alignment: .trailing)
+            .frame(width: isVolumeExpanded ? 140 : 136, alignment: .trailing)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
-        .frame(maxWidth: 620)
+        .frame(maxWidth: 650)
         .frame(height: 48)
         // MARK: - Apple Liquid Glass Panel Styling (Frosted glass capsule, specular sheen, drop shadow)
         .background(

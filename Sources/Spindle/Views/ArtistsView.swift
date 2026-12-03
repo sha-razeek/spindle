@@ -142,6 +142,13 @@ public struct ArtistsView: View {
                                             .onTapGesture {
                                                 player.play(song: song, inContext: album.songs)
                                             }
+                                            .contextMenu {
+                                                Button("Play") { player.play(song: song, inContext: album.songs) }
+                                                Button("Play Next") { player.playNext(song: song) }
+                                                Button("Add to Queue") { player.addToQueue(song: song) }
+                                                Divider()
+                                                AddToPlaylistContextMenu(song: song)
+                                            }
                                         }
                                     }
                                 }

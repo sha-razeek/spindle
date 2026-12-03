@@ -2,6 +2,13 @@ import Foundation
 import iTunesLibrary
 import Combine
 
+public enum AlbumSortOption: String, CaseIterable, Identifiable {
+    case name = "Name"
+    case year = "Year"
+
+    public var id: String { rawValue }
+}
+
 @MainActor
 public final class LibraryManager: ObservableObject {
     @Published public private(set) var rawLibrary: ITLibrary?
@@ -14,6 +21,8 @@ public final class LibraryManager: ObservableObject {
 
     @Published public var searchQuery: String = ""
     @Published public var showOnlyLocalSongs: Bool = true
+    @Published public var albumSortOption: AlbumSortOption = .name
+    @Published public var albumSortAscending: Bool = true
     @Published public private(set) var isLoading: Bool = false
     @Published public private(set) var errorMessage: String?
 
@@ -21,6 +30,7 @@ public final class LibraryManager: ObservableObject {
     @Published public private(set) var localItemsCount: Int = 0
 
     private var allLoadedSongs: [Song] = []
+    private var songsByPersistentID: [UInt64: Song] = [:]
 
     public init() {
         Task {
@@ -57,6 +67,18 @@ public final class LibraryManager: ObservableObject {
             self.totalAppleMusicItems = lib.allMediaItems.count
             self.localItemsCount = localCount
             self.allLoadedSongs = parsedSongs
+            var lookup: [UInt64: Song] = [:]
+            lookup.reserveCapacity(parsedSongs.count)
+            for song in parsedSongs {
+                if let existing = lookup[song.persistentID] {
+                    if !existing.isPlayableLocally && song.isPlayableLocally {
+                        lookup[song.persistentID] = song
+                    }
+                } else {
+                    lookup[song.persistentID] = song
+                }
+            }
+            self.songsByPersistentID = lookup
 
             self.rebuildCollections()
 
@@ -103,7 +125,7 @@ public final class LibraryManager: ObservableObject {
                 albumList.append(album)
             }
         }
-        self.albums = albumList.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        self.albums = sortAlbums(albumList)
 
         // Recently Added Albums (sorted by dateAdded descending)
         self.recentlyAddedAlbums = albumList.sorted { a1, a2 in
@@ -138,5 +160,63 @@ public final class LibraryManager: ObservableObject {
             artistList.append(artist)
         }
         self.artists = artistList.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    public func setAlbumSort(_ option: AlbumSortOption) {
+        if albumSortOption == option {
+            albumSortAscending.toggle()
+        } else {
+            albumSortOption = option
+            // Name defaults to A->Z (ascending); Year defaults to Newest->Oldest (descending)
+            albumSortAscending = (option == .name)
+        }
+        self.albums = sortAlbums(self.albums)
+    }
+
+    private func sortAlbums(_ list: [Album]) -> [Album] {
+        switch albumSortOption {
+        case .name:
+            return list.sorted { a, b in
+                let cmp = a.title.localizedCaseInsensitiveCompare(b.title)
+                if cmp == .orderedSame {
+                    return a.artistName.localizedCaseInsensitiveCompare(b.artistName) == .orderedAscending
+                }
+                return albumSortAscending ? (cmp == .orderedAscending) : (cmp == .orderedDescending)
+            }
+        case .year:
+            return list.sorted { a, b in
+                // Always keep unknown year (0) at the bottom regardless of sort direction
+                if a.year == 0 && b.year != 0 { return false }
+                if a.year != 0 && b.year == 0 { return true }
+                if a.year != b.year {
+                    return albumSortAscending ? (a.year < b.year) : (a.year > b.year)
+                }
+                return a.title.localizedCaseInsensitiveCompare(b.title) == .orderedAscending
+            }
+        }
+    }
+
+    /// Resolves a stored playlist track reference back into a playable local Song.
+    /// Matches by Apple Music persistentID first, then falls back to title/artist/album for cross-Mac iCloud sync.
+    public func resolveSong(for ref: PlaylistTrackReference) -> Song? {
+        if let exact = songsByPersistentID[ref.persistentID], (!showOnlyLocalSongs || exact.isPlayableLocally) {
+            return exact
+        }
+        let pool = showOnlyLocalSongs ? allLoadedSongs.filter { $0.isPlayableLocally } : allLoadedSongs
+        if let match = pool.first(where: {
+            $0.title.localizedCaseInsensitiveCompare(ref.title) == .orderedSame &&
+            $0.artistName.localizedCaseInsensitiveCompare(ref.artistName) == .orderedSame &&
+            $0.albumTitle.localizedCaseInsensitiveCompare(ref.albumTitle) == .orderedSame
+        }) {
+            return match
+        }
+        return pool.first(where: {
+            $0.title.localizedCaseInsensitiveCompare(ref.title) == .orderedSame &&
+            $0.artistName.localizedCaseInsensitiveCompare(ref.artistName) == .orderedSame
+        })
+    }
+
+    public func resolveSongs(for playlist: UserPlaylist) -> [Song] {
+        playlist.tracks.compactMap { resolveSong(for: $0) }
     }
 }

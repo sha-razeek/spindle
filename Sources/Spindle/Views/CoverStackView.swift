@@ -116,17 +116,20 @@ public struct CoverStackView: View {
     }
 
     public let showsAlphabetIndex: Bool
+    public let showsYearBadges: Bool
     public var onOpenNowPlaying: (() -> Void)? = nil
 
     public init(
         albums: [Album],
         player: AudioPlayer,
         showsAlphabetIndex: Bool = true,
+        showsYearBadges: Bool = false,
         onOpenNowPlaying: (() -> Void)? = nil
     ) {
         self.albums = albums
         self.player = player
         self.showsAlphabetIndex = showsAlphabetIndex
+        self.showsYearBadges = showsYearBadges
         self.onOpenNowPlaying = onOpenNowPlaying
     }
 
@@ -253,6 +256,9 @@ public struct CoverStackView: View {
                     deckAlbum = currentlyPlayingAlbum
                 }
                 setupEndOfQueueHandler()
+            }
+            .onChange(of: albums.first?.id) { _, _ in
+                buildLetterMap()
             }
             .onChange(of: player.currentSong?.id) { _, newSongID in
                 guard newSongID != nil else { return }
@@ -420,6 +426,7 @@ public struct CoverStackView: View {
                                     album: album,
                                     isSelected: isSelected,
                                     isPlaying: isPlayingThis,
+                                    showYearBadge: showsYearBadges,
                                     onSelect: {
                                         handleAlbumSelect(album: album)
                                     }

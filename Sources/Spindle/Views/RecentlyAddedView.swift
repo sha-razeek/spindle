@@ -299,6 +299,8 @@ public struct RecentlyAddedView: View {
                                     player.addToQueue(song: song)
                                 }
                                 Divider()
+                                AddToPlaylistContextMenu(song: song)
+                                Divider()
                                 if let url = song.location {
                                     Button("Show in Finder") {
                                         NSWorkspace.shared.activateFileViewerSelecting([url])

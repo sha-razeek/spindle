@@ -6,6 +6,8 @@ public enum NavigationItem: Hashable {
     case albums
     case songs
     case coverStack
+    case playlists
+    case userPlaylist(UUID)
 }
 
 public enum LibraryViewMode: String, CaseIterable, Identifiable {
@@ -19,10 +21,14 @@ public enum LibraryViewMode: String, CaseIterable, Identifiable {
 public struct ContentView: View {
     @StateObject private var library = LibraryManager()
     @StateObject private var player = AudioPlayer.shared
+    @StateObject private var playlistManager = PlaylistManager.shared
 
     @State private var selectedItem: NavigationItem? = .recentlyAdded
     @State private var recentlyAddedDisplayMode: RecentlyAddedDisplayMode = .grid
     @State private var showExpandedNowPlaying: Bool = false
+    @State private var showSidebarNewPlaylistSheet: Bool = false
+    @State private var sidebarRenamingPlaylist: UserPlaylist? = nil
+    @State private var sidebarDeletingPlaylist: UserPlaylist? = nil
 
     private let appleMusicBlue = Color(red: 0.004, green: 0.471, blue: 0.941)
 
@@ -67,6 +73,53 @@ public struct ContentView: View {
                         item: .coverStack,
                         count: nil
                     )
+                }
+
+                Section {
+                    sidebarRow(
+                        title: "All Playlists",
+                        icon: "music.note.list",
+                        item: .playlists,
+                        count: playlistManager.playlists.count
+                    )
+
+                    ForEach(playlistManager.playlists) { playlist in
+                        sidebarRow(
+                            title: playlist.name,
+                            icon: "list.bullet.rectangle.portrait",
+                            item: .userPlaylist(playlist.id),
+                            count: playlist.trackCount
+                        )
+                        .contextMenu {
+                            let resolved = library.resolveSongs(for: playlist)
+                            if let first = resolved.first {
+                                Button("Play") {
+                                    player.play(song: first, inContext: resolved)
+                                }
+                                Divider()
+                            }
+                            Button("Rename…") {
+                                sidebarRenamingPlaylist = playlist
+                            }
+                            Button("Delete Playlist", role: .destructive) {
+                                sidebarDeletingPlaylist = playlist
+                            }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("Playlists")
+                        Spacer()
+                        Button {
+                            showSidebarNewPlaylistSheet = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("New Empty Playlist")
+                    }
                 }
             }
             .listStyle(.sidebar)
@@ -169,17 +222,45 @@ public struct ContentView: View {
                             case .artists:
                                 ArtistsView(artists: library.artists, player: player)
                             case .albums:
-                                AlbumsGridView(albums: library.albums, player: player)
+                                AlbumsGridView(
+                                    albums: library.albums,
+                                    player: player,
+                                    showsYear: library.albumSortOption == .year
+                                )
                             case .songs:
                                 SongsListView(songs: library.songs, player: player)
                             case .coverStack:
                                 CoverStackView(
                                     albums: library.albums,
                                     player: player,
+                                    showsAlphabetIndex: library.albumSortOption == .name && library.albumSortAscending,
+                                    showsYearBadges: library.albumSortOption == .year,
                                     onOpenNowPlaying: {
                                         withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
                                             showExpandedNowPlaying = true
                                         }
+                                    }
+                                )
+                            case .playlists:
+                                PlaylistsView(
+                                    playlistManager: playlistManager,
+                                    library: library,
+                                    player: player,
+                                    onSelectPlaylist: { id in
+                                        selectedItem = .userPlaylist(id)
+                                    }
+                                )
+                            case .userPlaylist(let playlistID):
+                                UserPlaylistDetailView(
+                                    playlistID: playlistID,
+                                    playlistManager: playlistManager,
+                                    library: library,
+                                    player: player,
+                                    onBack: {
+                                        selectedItem = .playlists
+                                    },
+                                    onDeleted: {
+                                        selectedItem = .playlists
                                     }
                                 )
                             }
@@ -187,7 +268,11 @@ public struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                         // MARK: - Apple Liquid Glass Floating Now Playing Panel
-                        NowPlayingBar(player: player) {
+                        NowPlayingBar(
+                            player: player,
+                            playlistManager: playlistManager,
+                            library: library
+                        ) {
                             withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
                                 showExpandedNowPlaying.toggle()
                             }
@@ -199,19 +284,32 @@ public struct ContentView: View {
             }
             .toolbar {
                 ToolbarItemGroup(placement: .automatic) {
+                    if selectedItem == .albums || selectedItem == .coverStack {
+                        ToolbarAlbumSortControl(
+                            sortOption: library.albumSortOption,
+                            ascending: library.albumSortAscending,
+                            isDarkBackground: isDarkTopBar
+                        ) { option in
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                library.setAlbumSort(option)
+                            }
+                        }
+                    }
+
                     if selectedItem == .songs || selectedItem == .albums || selectedItem == .coverStack {
-                        ToolbarViewModeSwitcher(selectedItem: $selectedItem, isDarkBackground: is3DViewActive)
+                        ToolbarViewModeSwitcher(selectedItem: $selectedItem, isDarkBackground: isDarkTopBar)
                     } else if selectedItem == .recentlyAdded || selectedItem == nil {
-                        ToolbarRecentlyAddedSwitcher(displayMode: $recentlyAddedDisplayMode, isDarkBackground: is3DViewActive)
+                        ToolbarRecentlyAddedSwitcher(displayMode: $recentlyAddedDisplayMode, isDarkBackground: isDarkTopBar)
                     }
 
                     ToolbarSearchField(
                         query: $library.searchQuery,
-                        prompt: (selectedItem == .recentlyAdded || selectedItem == nil) ? "Find in Recently Added" : "Find in Library",
-                        isDarkBackground: is3DViewActive
+                        prompt: searchPrompt,
+                        isDarkBackground: isDarkTopBar
                     )
                 }
             }
+            .toolbarBackground(.hidden, for: .windowToolbar)
         }
         .onAppear {
             setupGlobalAlbumHandlers()
@@ -229,8 +327,50 @@ public struct ContentView: View {
         }
         .navigationTitle("Spindle")
         .toolbarBackground(.hidden, for: .windowToolbar)
-        .background(WindowTranslucencyConfigurator(isDark: is3DViewActive))
+        .background(WindowTranslucencyConfigurator(isDark: isDarkTopBar))
         .frame(minWidth: 900, minHeight: 600)
+        .sheet(isPresented: $showSidebarNewPlaylistSheet) {
+            PlaylistNameModal(
+                title: "New Playlist",
+                confirmLabel: "Create",
+                placeholder: "Playlist name",
+                initialName: ""
+            ) { name in
+                let created = playlistManager.createPlaylist(name: name)
+                selectedItem = .userPlaylist(created.id)
+            }
+        }
+        .sheet(item: $sidebarRenamingPlaylist) { playlist in
+            PlaylistNameModal(
+                title: "Rename Playlist",
+                confirmLabel: "Save",
+                placeholder: "Playlist name",
+                initialName: playlist.name
+            ) { newName in
+                playlistManager.renamePlaylist(playlist.id, to: newName)
+            }
+        }
+        .alert(
+            "Delete Playlist?",
+            isPresented: Binding(
+                get: { sidebarDeletingPlaylist != nil },
+                set: { if !$0 { sidebarDeletingPlaylist = nil } }
+            ),
+            presenting: sidebarDeletingPlaylist
+        ) { playlist in
+            Button("Delete", role: .destructive) {
+                if selectedItem == .userPlaylist(playlist.id) {
+                    selectedItem = .playlists
+                }
+                playlistManager.deletePlaylist(playlist.id)
+                sidebarDeletingPlaylist = nil
+            }
+            Button("Cancel", role: .cancel) {
+                sidebarDeletingPlaylist = nil
+            }
+        } message: { playlist in
+            Text("Are you sure you want to delete \"\(playlist.name)\"? Your songs in Apple Music will not be affected.")
+        }
     }
 
     private var is3DViewActive: Bool {
@@ -241,6 +381,21 @@ public struct ContentView: View {
             return true
         }
         return false
+    }
+
+    private var isDarkTopBar: Bool {
+        showExpandedNowPlaying || is3DViewActive
+    }
+
+    private var searchPrompt: String {
+        switch selectedItem {
+        case .recentlyAdded, .none:
+            return "Find in Recently Added"
+        case .playlists:
+            return "Find in Playlists"
+        default:
+            return "Find in Library"
+        }
     }
 
     private func setupGlobalAlbumHandlers() {
@@ -321,95 +476,270 @@ public struct ContentView: View {
 }
 
 // MARK: - Window Translucency Configurator
-// Ensures the macOS top title bar and toolbar are completely transparent like Apple Music,
-// and dynamically tints the Spindle title and sidebar open/close toggle button white when 3D view is active.
+// Ensures the macOS top title bar and toolbar remain completely transparent in normal, zoomed,
+// and native full-screen modes (eliminating the white top bar in expanded/full-screen windows),
+// and dynamically tints the Spindle title and sidebar toggle button white when on dark views.
 struct WindowTranslucencyConfigurator: NSViewRepresentable {
     var isDark: Bool = false
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isDark: isDark)
+    }
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         DispatchQueue.main.async {
             guard let window = view.window else { return }
-            configureWindow(window, isDark: isDark)
+            context.coordinator.attach(to: window, isDark: isDark)
         }
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.isDark = isDark
         DispatchQueue.main.async {
             guard let window = nsView.window else { return }
+            context.coordinator.attach(to: window, isDark: isDark)
+        }
+    }
+
+    final class Coordinator: NSObject {
+        var isDark: Bool
+        private weak var observedWindow: NSWindow?
+        private var observers: [NSObjectProtocol] = []
+
+        init(isDark: Bool) {
+            self.isDark = isDark
+        }
+
+        deinit {
+            for token in observers {
+                NotificationCenter.default.removeObserver(token)
+            }
+        }
+
+        func attach(to window: NSWindow, isDark: Bool) {
+            self.isDark = isDark
+            if observedWindow !== window {
+                for token in observers {
+                    NotificationCenter.default.removeObserver(token)
+                }
+                observers.removeAll()
+                observedWindow = window
+
+                let nc = NotificationCenter.default
+                let windowEvents: [Notification.Name] = [
+                    NSWindow.willEnterFullScreenNotification,
+                    NSWindow.didEnterFullScreenNotification,
+                    NSWindow.willExitFullScreenNotification,
+                    NSWindow.didExitFullScreenNotification,
+                    NSWindow.didResizeNotification,
+                    NSWindow.didEndLiveResizeNotification,
+                    NSWindow.didBecomeKeyNotification,
+                    NSWindow.didChangeOcclusionStateNotification
+                ]
+                for name in windowEvents {
+                    let token = nc.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] _ in
+                        guard let self = self, let window = window else { return }
+                        self.scheduleReconfigure(for: window)
+                    }
+                    observers.append(token)
+                }
+
+                // Also react when AppKit creates/exposes an auxiliary NSToolbarFullScreenWindow
+                let globalEvents: [Notification.Name] = [
+                    NSWindow.didExposeNotification,
+                    NSWindow.didMoveNotification
+                ]
+                for name in globalEvents {
+                    let token = nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                        guard let self = self, let mainWindow = self.observedWindow else { return }
+                        if let noteWindow = note.object as? NSWindow {
+                            let className = NSStringFromClass(type(of: noteWindow))
+                            if className.contains("FullScreen") || className.contains("Toolbar") {
+                                self.configureFullScreenToolbarWindow(noteWindow, isDark: self.isDark)
+                                self.configureWindow(mainWindow, isDark: self.isDark)
+                            }
+                        }
+                    }
+                    observers.append(token)
+                }
+            }
+
             configureWindow(window, isDark: isDark)
         }
-    }
 
-    private func configureWindow(_ window: NSWindow, isDark: Bool) {
-        if !window.titlebarAppearsTransparent {
-            window.titlebarAppearsTransparent = true
-        }
-        window.titlebarSeparatorStyle = .none
-        if !window.styleMask.contains(.fullSizeContentView) {
-            window.styleMask.insert(.fullSizeContentView)
-        }
-        window.toolbar?.showsBaselineSeparator = false
-
-        // Ensure window and content appearance remain in native mode (never force entire window into dark mode)
-        if window.appearance != nil {
-            window.appearance = nil
+        private func scheduleReconfigure(for window: NSWindow) {
+            configureWindow(window, isDark: isDark)
+            for delay in [0.05, 0.2, 0.5] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak window] in
+                    guard let self = self, let window = window else { return }
+                    self.configureWindow(window, isDark: self.isDark)
+                }
+            }
         }
 
-        // Apply appearance and tint to titlebar view hierarchy (title and sidebar button only)
-        if let titlebarView = window.standardWindowButton(.closeButton)?.superview {
-            if titlebarView.appearance != nil {
-                titlebarView.appearance = nil
+        func configureWindow(_ window: NSWindow, isDark: Bool) {
+            if !window.titlebarAppearsTransparent {
+                window.titlebarAppearsTransparent = true
             }
-            updateTitleAndSidebarViews(in: titlebarView, isDark: isDark)
+            window.titlebarSeparatorStyle = .none
+            window.toolbarStyle = .unified
+            if !window.styleMask.contains(.fullSizeContentView) {
+                window.styleMask.insert(.fullSizeContentView)
+            }
+            window.toolbar?.showsBaselineSeparator = false
+
+            // Keep window background aligned with dark views so full-screen transitions never show a white top strip
+            window.backgroundColor = isDark ? NSColor(red: 0.08, green: 0.08, blue: 0.09, alpha: 1.0) : .windowBackgroundColor
+
+            // Ensure window and content appearance remain in native mode (never force entire window into dark mode)
+            if window.appearance != nil {
+                window.appearance = nil
+            }
+
+            // Clear any opaque titlebar background chrome in the main window's theme frame
+            if let themeFrame = window.contentView?.superview {
+                clearTitlebarChrome(in: themeFrame, withinTitlebar: false)
+            }
+
+            // Apply tint to titlebar view hierarchy (title and sidebar button only)
+            if let titlebarView = window.standardWindowButton(.closeButton)?.superview {
+                if titlebarView.appearance != nil {
+                    titlebarView.appearance = nil
+                }
+                clearTitlebarChrome(in: titlebarView, withinTitlebar: true)
+                updateTitleAndSidebarViews(in: titlebarView, isDark: isDark)
+            }
+
+            // Also update toolbar items directly (e.g. sidebar open/close toggle button)
+            if let toolbar = window.toolbar {
+                for item in toolbar.items {
+                    applyAppearance(to: item, isDark: isDark)
+                }
+            }
+
+            // Configure any auxiliary NSToolbarFullScreenWindow created when pressing the green zoom / full-screen button
+            for appWindow in NSApplication.shared.windows where appWindow !== window {
+                let className = NSStringFromClass(type(of: appWindow))
+                if className.contains("ToolbarFullScreen") || className.contains("FullScreenToolbar") {
+                    configureFullScreenToolbarWindow(appWindow, isDark: isDark)
+                }
+            }
         }
 
-        // Also update toolbar items directly (e.g. sidebar open/close toggle button)
-        if let toolbar = window.toolbar {
-            for item in toolbar.items {
-                applyAppearance(to: item, isDark: isDark)
+        private func configureFullScreenToolbarWindow(_ fsWindow: NSWindow, isDark: Bool) {
+            fsWindow.titlebarAppearsTransparent = true
+            fsWindow.titlebarSeparatorStyle = .none
+            fsWindow.isOpaque = false
+            fsWindow.backgroundColor = .clear
+            fsWindow.hasShadow = false
+            if fsWindow.appearance != nil {
+                fsWindow.appearance = nil
             }
-        }
-    }
 
-    private func applyAppearance(to item: NSToolbarItem, isDark: Bool) {
-        let isSidebarItem = item.itemIdentifier.rawValue.localizedCaseInsensitiveContains("sidebar")
-        if let btn = item.view as? NSButton {
-            if isSidebarItem {
-                btn.contentTintColor = isDark ? .white : nil
+            if let contentView = fsWindow.contentView {
+                contentView.wantsLayer = true
+                contentView.layer?.backgroundColor = NSColor.clear.cgColor
+                clearTitlebarChrome(in: contentView, withinTitlebar: true)
+                updateTitleAndSidebarViews(in: contentView, isDark: isDark)
             }
-            if btn.appearance != nil {
-                btn.appearance = nil
+            if let themeFrame = fsWindow.contentView?.superview {
+                themeFrame.wantsLayer = true
+                themeFrame.layer?.backgroundColor = NSColor.clear.cgColor
+                clearTitlebarChrome(in: themeFrame, withinTitlebar: true)
+                updateTitleAndSidebarViews(in: themeFrame, isDark: isDark)
             }
-        } else if let customView = item.view {
-            if customView.appearance != nil {
-                customView.appearance = nil
-            }
-            updateTitleAndSidebarViews(in: customView, isDark: isDark)
         }
-    }
 
-    private func updateTitleAndSidebarViews(in view: NSView, isDark: Bool) {
-        if let tf = view as? NSTextField, !tf.isEditable {
-            if tf.stringValue == "Spindle" || tf.stringValue == view.window?.title {
-                tf.textColor = isDark ? .white : .labelColor
+        private func clearTitlebarChrome(in view: NSView, withinTitlebar: Bool) {
+            let className = NSStringFromClass(type(of: view))
+
+            // Never touch SwiftUI hosted controls or toolbar item buttons/capsules
+            if className.contains("NSHostingView") || className.contains("NSToolbarItemViewer") {
+                return
+            }
+
+            let isTitlebarContainer =
+                className.contains("NSTitlebarContainerView") ||
+                className.contains("NSTitlebarView") ||
+                className.contains("NSToolbarFullScreenContentView")
+
+            let inTitlebar = withinTitlebar || isTitlebarContainer
+
+            if isTitlebarContainer {
+                view.wantsLayer = true
+                view.layer?.backgroundColor = NSColor.clear.cgColor
+            }
+
+            if inTitlebar {
+                let isOpaqueBackdrop =
+                    className.contains("NSTitlebarBackgroundView") ||
+                    className.contains("NSTitlebarSeparatorView") ||
+                    className.contains("_NSTitlebarDecorationView") ||
+                    className.contains("NSToolbarFullScreenResetableVisualEffectView") ||
+                    className.contains("ToolbarFullScreenBackground") ||
+                    (view is NSVisualEffectView)
+
+                if isOpaqueBackdrop {
+                    view.alphaValue = 0
+                    view.isHidden = true
+                    return
+                }
+
+                // On macOS 26+, hide full-width glass bar backdrops behind the titlebar while leaving item pills intact
+                if className.contains("GlassEffectView") || className.contains("MaterialView") {
+                    if let winWidth = view.window?.frame.width, view.bounds.width > winWidth * 0.55 {
+                        view.alphaValue = 0
+                        view.isHidden = true
+                        return
+                    }
+                }
+            }
+
+            for sub in view.subviews {
+                clearTitlebarChrome(in: sub, withinTitlebar: inTitlebar)
             }
         }
-        if let btn = view as? NSButton {
-            let desc = String(describing: type(of: btn)) + " " + btn.description
-            if desc.localizedCaseInsensitiveContains("sidebar") || btn.action?.description.contains("toggleSidebar") == true {
-                btn.contentTintColor = isDark ? .white : nil
+
+        private func applyAppearance(to item: NSToolbarItem, isDark: Bool) {
+            let isSidebarItem = item.itemIdentifier.rawValue.localizedCaseInsensitiveContains("sidebar")
+            if let btn = item.view as? NSButton {
+                if isSidebarItem {
+                    btn.contentTintColor = isDark ? .white : nil
+                }
+                if btn.appearance != nil {
+                    btn.appearance = nil
+                }
+            } else if let customView = item.view {
+                if customView.appearance != nil {
+                    customView.appearance = nil
+                }
+                updateTitleAndSidebarViews(in: customView, isDark: isDark)
             }
         }
-        if let iv = view as? NSImageView {
-            let desc = String(describing: type(of: iv)) + " " + iv.description
-            if desc.localizedCaseInsensitiveContains("sidebar") {
-                iv.contentTintColor = isDark ? .white : nil
+
+        private func updateTitleAndSidebarViews(in view: NSView, isDark: Bool) {
+            if let tf = view as? NSTextField, !tf.isEditable {
+                if tf.stringValue == "Spindle" || tf.stringValue == view.window?.title {
+                    tf.textColor = isDark ? .white : .labelColor
+                }
             }
-        }
-        for sub in view.subviews {
-            updateTitleAndSidebarViews(in: sub, isDark: isDark)
+            if let btn = view as? NSButton {
+                let desc = String(describing: type(of: btn)) + " " + btn.description
+                if desc.localizedCaseInsensitiveContains("sidebar") || btn.action?.description.contains("toggleSidebar") == true {
+                    btn.contentTintColor = isDark ? .white : nil
+                }
+            }
+            if let iv = view as? NSImageView {
+                let desc = String(describing: type(of: iv)) + " " + iv.description
+                if desc.localizedCaseInsensitiveContains("sidebar") {
+                    iv.contentTintColor = isDark ? .white : nil
+                }
+            }
+            for sub in view.subviews {
+                updateTitleAndSidebarViews(in: sub, isDark: isDark)
+            }
         }
     }
 }
@@ -631,5 +961,76 @@ struct ToolbarSearchField: View {
         )
         .animation(.easeInOut(duration: 0.22), value: isDarkBackground)
         .animation(.easeInOut(duration: 0.15), value: isFocused)
+    }
+}
+
+// MARK: - Album Sort Control (Name / Year with ascending/descending toggle)
+struct ToolbarAlbumSortControl: View {
+    let sortOption: AlbumSortOption
+    let ascending: Bool
+    var isDarkBackground: Bool = false
+    let onSelect: (AlbumSortOption) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            sortButton(option: .name, help: "Sort albums by Name (click again to reverse)")
+            sortButton(option: .year, help: "Sort albums by Year (click again to reverse)")
+        }
+        .padding(2.5)
+        .background(
+            Capsule()
+                .fill(isDarkBackground ? Color.white.opacity(0.18) : Color.primary.opacity(0.06))
+        )
+        .overlay(
+            Capsule()
+                .stroke(isDarkBackground ? Color.white.opacity(0.30) : Color.primary.opacity(0.10), lineWidth: 0.8)
+        )
+        .frame(height: 28)
+        .animation(.easeInOut(duration: 0.22), value: isDarkBackground)
+    }
+
+    @ViewBuilder
+    private func sortButton(option: AlbumSortOption, help: String) -> some View {
+        let isSelected = (sortOption == option)
+        Button {
+            onSelect(option)
+        } label: {
+            HStack(spacing: 3) {
+                Text(option.rawValue)
+                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                if isSelected {
+                    Image(systemName: ascending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 8.5, weight: .bold))
+                }
+            }
+            .foregroundColor(
+                isSelected
+                    ? (isDarkBackground ? Color.black.opacity(0.88) : .primary)
+                    : (isDarkBackground ? Color.white.opacity(0.92) : .secondary)
+            )
+            .padding(.horizontal, 9)
+            .frame(height: 23)
+            .background(
+                Group {
+                    if isSelected {
+                        Capsule()
+                            .fill(isDarkBackground ? Color.white : Color(NSColor.controlBackgroundColor))
+                            .shadow(
+                                color: Color.black.opacity(isDarkBackground ? 0.25 : 0.12),
+                                radius: isDarkBackground ? 2.5 : 2,
+                                x: 0,
+                                y: 1
+                            )
+                    } else {
+                        Color.clear
+                    }
+                }
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .focusEffectDisabled()
+        .help(help)
     }
 }

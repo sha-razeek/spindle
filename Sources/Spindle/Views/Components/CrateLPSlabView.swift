@@ -5,6 +5,7 @@ public struct CrateLPSlabView: View, Equatable {
     let album: Album
     let isSelected: Bool
     let isPlaying: Bool
+    let showYearBadge: Bool
     var onSelect: () -> Void
 
     @State private var artworkImage: NSImage?
@@ -15,18 +16,21 @@ public struct CrateLPSlabView: View, Equatable {
     public static func == (lhs: CrateLPSlabView, rhs: CrateLPSlabView) -> Bool {
         lhs.album.id == rhs.album.id &&
         lhs.isSelected == rhs.isSelected &&
-        lhs.isPlaying == rhs.isPlaying
+        lhs.isPlaying == rhs.isPlaying &&
+        lhs.showYearBadge == rhs.showYearBadge
     }
 
     public init(
         album: Album,
         isSelected: Bool,
         isPlaying: Bool,
+        showYearBadge: Bool = false,
         onSelect: @escaping () -> Void
     ) {
         self.album = album
         self.isSelected = isSelected
         self.isPlaying = isPlaying
+        self.showYearBadge = showYearBadge
         self.onSelect = onSelect
 
         let initialColors = ArtworkLoader.shared.spineColors(for: album.representativeSong, fallbackID: album.id)
@@ -79,7 +83,7 @@ public struct CrateLPSlabView: View, Equatable {
                             .background(spineTextColor.opacity(0.22))
                             .cornerRadius(3.5)
                     } else {
-                        Text("\(album.trackCount) tracks")
+                        Text(showYearBadge && album.year > 0 ? String(album.year) : "\(album.trackCount) tracks")
                             .font(.system(size: 9, weight: .medium))
                             .foregroundColor(spineTextColor.opacity(0.75))
                             .padding(.horizontal, 5)

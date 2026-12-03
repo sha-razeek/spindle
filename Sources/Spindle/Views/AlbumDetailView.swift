@@ -170,6 +170,8 @@ public struct AlbumDetailView: View {
                             Button("Play") { player.play(song: song, inContext: album.songs) }
                             Button("Play Next") { player.playNext(song: song) }
                             Button("Add to Queue") { player.addToQueue(song: song) }
+                            Divider()
+                            AddToPlaylistContextMenu(song: song)
                             if let url = song.location {
                                 Divider()
                                 Button("Show in Finder") {

@@ -10,6 +10,7 @@ public enum AlbumDisplayMode: String, CaseIterable, Identifiable {
 public struct AlbumsGridView: View {
     let albums: [Album]
     @ObservedObject var player: AudioPlayer
+    var showsYear: Bool = false
 
     @State private var selectedAlbum: Album?
     @State private var hoveredAlbumID: String?
@@ -18,9 +19,10 @@ public struct AlbumsGridView: View {
         GridItem(.adaptive(minimum: 160, maximum: 200), spacing: 20)
     ]
 
-    public init(albums: [Album], player: AudioPlayer) {
+    public init(albums: [Album], player: AudioPlayer, showsYear: Bool = false) {
         self.albums = albums
         self.player = player
+        self.showsYear = showsYear
     }
 
     public var body: some View {
@@ -84,6 +86,12 @@ public struct AlbumsGridView: View {
                                             .font(.system(size: 12))
                                             .lineLimit(1)
                                             .foregroundColor(.secondary)
+
+                                        if showsYear && album.year > 0 {
+                                            Text(String(album.year))
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundColor(.secondary.opacity(0.85))
+                                        }
                                     }
                                     .frame(width: 160, alignment: .leading)
                                 }
