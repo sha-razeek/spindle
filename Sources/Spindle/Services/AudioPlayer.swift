@@ -61,6 +61,9 @@ public final class AudioPlayer: ObservableObject {
     /// Callback invoked to advance directly to the next album on the active list.
     public var onNextAlbum: (() -> Bool)?
 
+    /// Callback invoked on nextTrack() when Shuffle is active (e.g. jump to a random album in 3D view).
+    public var onShuffleNext: (() -> Bool)?
+
     @Published public var volume: Float = 1.0 {
         didSet {
             player?.volume = isMuted ? 0 : volume
@@ -89,6 +92,7 @@ public final class AudioPlayer: ObservableObject {
     private var originalQueue: [Song] = []
 
     public var hasNext: Bool {
+        if onShuffleNext != nil && isShuffleEnabled { return true }
         if repeatMode == .all || repeatMode == .one { return !queue.isEmpty }
         if queueIndex + 1 < queue.count { return true }
         // When playing an album, if an end-of-queue or next-album provider exists, the next button is enabled to advance to the next album
@@ -212,6 +216,10 @@ public final class AudioPlayer: ObservableObject {
     public func nextTrack() {
         if repeatMode == .one, let song = currentSong, let loc = song.location {
             startPlayback(song: song, url: loc)
+            return
+        }
+
+        if isShuffleEnabled, let onShuffleNext = onShuffleNext, onShuffleNext() {
             return
         }
 

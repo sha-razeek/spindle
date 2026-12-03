@@ -283,30 +283,33 @@ public struct ContentView: View {
                 }
             }
             .toolbar {
-                ToolbarItemGroup(placement: .automatic) {
-                    if selectedItem == .albums || selectedItem == .coverStack {
-                        ToolbarAlbumSortControl(
-                            sortOption: library.albumSortOption,
-                            ascending: library.albumSortAscending,
-                            isDarkBackground: isDarkTopBar
-                        ) { option in
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                library.setAlbumSort(option)
+                ToolbarItem(placement: .automatic) {
+                    HStack(spacing: 12) {
+                        if selectedItem == .albums || selectedItem == .coverStack {
+                            ToolbarAlbumSortControl(
+                                sortOption: library.albumSortOption,
+                                ascending: library.albumSortAscending,
+                                isDarkBackground: isDarkTopBar
+                            ) { option in
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    library.setAlbumSort(option)
+                                }
                             }
                         }
-                    }
 
-                    if selectedItem == .songs || selectedItem == .albums || selectedItem == .coverStack {
-                        ToolbarViewModeSwitcher(selectedItem: $selectedItem, isDarkBackground: isDarkTopBar)
-                    } else if selectedItem == .recentlyAdded || selectedItem == nil {
-                        ToolbarRecentlyAddedSwitcher(displayMode: $recentlyAddedDisplayMode, isDarkBackground: isDarkTopBar)
-                    }
+                        if selectedItem == .songs || selectedItem == .albums || selectedItem == .coverStack {
+                            ToolbarViewModeSwitcher(selectedItem: $selectedItem, isDarkBackground: isDarkTopBar)
+                        } else if selectedItem == .recentlyAdded || selectedItem == nil {
+                            ToolbarRecentlyAddedSwitcher(displayMode: $recentlyAddedDisplayMode, isDarkBackground: isDarkTopBar)
+                        }
 
-                    ToolbarSearchField(
-                        query: $library.searchQuery,
-                        prompt: searchPrompt,
-                        isDarkBackground: isDarkTopBar
-                    )
+                        ToolbarSearchField(
+                            query: $library.searchQuery,
+                            prompt: searchPrompt,
+                            isDarkBackground: isDarkTopBar
+                        )
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
             .toolbarBackground(.hidden, for: .windowToolbar)
@@ -317,7 +320,10 @@ public struct ContentView: View {
         .onChange(of: library.searchQuery) { _, _ in
             library.rebuildCollections()
         }
-        .onChange(of: selectedItem) { _, _ in
+        .onChange(of: selectedItem) { _, newItem in
+            if newItem == .recentlyAdded {
+                recentlyAddedDisplayMode = .grid
+            }
             setupGlobalAlbumHandlers()
             if showExpandedNowPlaying {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
@@ -986,6 +992,7 @@ struct ToolbarAlbumSortControl: View {
                 .stroke(isDarkBackground ? Color.white.opacity(0.30) : Color.primary.opacity(0.10), lineWidth: 0.8)
         )
         .frame(height: 28)
+        .fixedSize(horizontal: true, vertical: false)
         .animation(.easeInOut(duration: 0.22), value: isDarkBackground)
     }
 
@@ -995,9 +1002,11 @@ struct ToolbarAlbumSortControl: View {
         Button {
             onSelect(option)
         } label: {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 Text(option.rawValue)
                     .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 if isSelected {
                     Image(systemName: ascending ? "chevron.up" : "chevron.down")
                         .font(.system(size: 8.5, weight: .bold))
@@ -1008,8 +1017,9 @@ struct ToolbarAlbumSortControl: View {
                     ? (isDarkBackground ? Color.black.opacity(0.88) : .primary)
                     : (isDarkBackground ? Color.white.opacity(0.92) : .secondary)
             )
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 10)
             .frame(height: 23)
+            .fixedSize(horizontal: true, vertical: false)
             .background(
                 Group {
                     if isSelected {

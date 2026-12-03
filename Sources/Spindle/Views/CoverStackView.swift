@@ -249,6 +249,7 @@ public struct CoverStackView: View {
             .onDisappear {
                 player.onEndOfQueue = nil
                 player.onNextAlbum = nil
+                player.onShuffleNext = nil
             }
             .onChange(of: albums.count) { _, _ in
                 buildLetterMap()
@@ -259,6 +260,7 @@ public struct CoverStackView: View {
             }
             .onChange(of: albums.first?.id) { _, _ in
                 buildLetterMap()
+                setupEndOfQueueHandler()
             }
             .onChange(of: player.currentSong?.id) { _, newSongID in
                 guard newSongID != nil else { return }
@@ -271,19 +273,53 @@ public struct CoverStackView: View {
         }
     }
 
-    // MARK: - Vinyl Drawer Continuous Album Playback
+    // MARK: - Vinyl Drawer Continuous & Shuffled Album Playback
     private func setupEndOfQueueHandler() {
         let handler: () -> Bool = { [weak player] in
             guard player != nil else { return false }
             return playNextAlbumInDrawer()
         }
+        let shuffleHandler: () -> Bool = { [weak player] in
+            guard player != nil else { return false }
+            return playRandomAlbumInDrawer()
+        }
         player.onEndOfQueue = handler
         player.onNextAlbum = handler
+        player.onShuffleNext = shuffleHandler
+    }
+
+    @discardableResult
+    private func playRandomAlbumInDrawer() -> Bool {
+        let playableAlbums = albums.filter { !$0.songs.isEmpty }
+        guard !playableAlbums.isEmpty else { return false }
+
+        let currentAlbumID = (activeDeckAlbum ?? currentlyPlayingAlbum)?.id
+        let candidates = playableAlbums.count > 1
+            ? playableAlbums.filter { $0.id != currentAlbumID }
+            : playableAlbums
+
+        guard let target = candidates.randomElement(),
+              let chosenSong = target.songs.randomElement() ?? target.songs.first else {
+            return false
+        }
+
+        // Animate turntable deck and drawer scroll to the randomly chosen album
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+            deckAlbum = target
+            scrollToAlbumID = target.id
+        }
+
+        player.play(song: chosenSong, inContext: target.songs)
+        return true
     }
 
     @discardableResult
     private func playNextAlbumInDrawer() -> Bool {
         guard !albums.isEmpty else { return false }
+
+        if player.isShuffleEnabled {
+            return playRandomAlbumInDrawer()
+        }
 
         // Find the index of the finished album in the active Vinyl Drawer
         let currentAlbum = activeDeckAlbum ?? currentlyPlayingAlbum
