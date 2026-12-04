@@ -44,6 +44,7 @@ public struct ArtistsView: View {
                     }
                     .tag(artist.id)
                 }
+                .scrollContentBackground(.hidden)
                 .frame(minWidth: 180, idealWidth: 220, maxWidth: 280)
 
                 // Artist detail / Discography

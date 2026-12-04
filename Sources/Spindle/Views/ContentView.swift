@@ -56,8 +56,50 @@ public struct ContentView: View {
         isDarkTopBar || colorScheme == .dark
     }
 
+    @ViewBuilder
+    private var unifiedGalleryBackdrop: some View {
+        ZStack {
+            if colorScheme == .dark {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.095, green: 0.100, blue: 0.120),
+                        Color(red: 0.068, green: 0.072, blue: 0.088)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+            } else {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.964, green: 0.968, blue: 0.992),
+                        Color(red: 0.942, green: 0.946, blue: 0.976)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+
+                RadialGradient(
+                    colors: [
+                        Color.white.opacity(0.75),
+                        Color.white.opacity(0.0)
+                    ],
+                    center: .init(x: 0.5, y: 0.35),
+                    startRadius: 40,
+                    endRadius: 680
+                )
+                .ignoresSafeArea()
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
     public var body: some View {
         ZStack(alignment: .leading) {
+            // MARK: - Unified Studio Gallery Backdrop (Consistent across Albums, Songs, Recently Added, Artists, Playlists, Wall, Shelf & Vinyl Drawer)
+            unifiedGalleryBackdrop
+
             // MARK: - Full-Bleed Main Content Area
             VStack(spacing: 0) {
                 if showExpandedNowPlaying {

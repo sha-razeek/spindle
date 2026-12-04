@@ -198,7 +198,7 @@ public struct RecentlyAddedView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(.ultraThinMaterial)
+            .background(Color.primary.opacity(0.03), ignoresSafeAreaEdges: [])
 
             Divider()
 
