@@ -64,6 +64,30 @@ public final class AudioPlayer: ObservableObject {
     /// Callback invoked on nextTrack() when Shuffle is active (e.g. jump to a random album in 3D view).
     public var onShuffleNext: (() -> Bool)?
 
+    private var activeHandlerOwnerID: UUID?
+
+    /// Registers view-scoped album advancement handlers so a departing view's `onDisappear`
+    /// never wipes out a newly-appeared view's callbacks.
+    public func registerAlbumHandlers(
+        ownerID: UUID,
+        onEndOfQueue: @escaping () -> Bool,
+        onNextAlbum: @escaping () -> Bool,
+        onShuffleNext: (() -> Bool)? = nil
+    ) {
+        self.activeHandlerOwnerID = ownerID
+        self.onEndOfQueue = onEndOfQueue
+        self.onNextAlbum = onNextAlbum
+        self.onShuffleNext = onShuffleNext
+    }
+
+    public func clearAlbumHandlers(ownerID: UUID) {
+        guard activeHandlerOwnerID == ownerID else { return }
+        self.activeHandlerOwnerID = nil
+        self.onEndOfQueue = nil
+        self.onNextAlbum = nil
+        self.onShuffleNext = nil
+    }
+
     @Published public var volume: Float = 1.0 {
         didSet {
             player?.volume = isMuted ? 0 : volume

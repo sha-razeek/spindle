@@ -5,51 +5,88 @@ private struct CoverBackdropView: View, Equatable {
     let backdrop: BackdropPalette
     let songID: String?
 
+    @Environment(\.colorScheme) private var colorScheme
+
     static func == (lhs: CoverBackdropView, rhs: CoverBackdropView) -> Bool {
         lhs.songID == rhs.songID
     }
 
     var body: some View {
         ZStack {
-            backdrop.bottom.ignoresSafeArea()
+            if colorScheme == .dark {
+                backdrop.bottom.ignoresSafeArea()
 
-            LinearGradient(
-                colors: [
-                    backdrop.top,
-                    backdrop.mid,
-                    backdrop.bottom
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+                LinearGradient(
+                    colors: [
+                        backdrop.top,
+                        backdrop.mid,
+                        backdrop.bottom
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
 
-            // Atmospheric glowing radial spotlight radiating from the turntable deck
-            RadialGradient(
-                colors: [
-                    backdrop.primary.opacity(0.42),
-                    backdrop.mid.opacity(0.20),
-                    Color.clear
-                ],
-                center: .init(x: 0.28, y: 0.42),
-                startRadius: 80,
-                endRadius: 800
-            )
-            .ignoresSafeArea()
+                RadialGradient(
+                    colors: [
+                        backdrop.primary.opacity(0.42),
+                        backdrop.mid.opacity(0.20),
+                        Color.clear
+                    ],
+                    center: .init(x: 0.28, y: 0.42),
+                    startRadius: 80,
+                    endRadius: 800
+                )
+                .ignoresSafeArea()
 
-            // Ambient glowing color aura (hardware accelerated radial gradient)
-            RadialGradient(
-                colors: [
-                    backdrop.primary.opacity(0.35),
-                    backdrop.primary.opacity(0.18),
-                    Color.clear
-                ],
-                center: .init(x: 0.16, y: 0.38),
-                startRadius: 30,
-                endRadius: 520
-            )
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
+                RadialGradient(
+                    colors: [
+                        backdrop.primary.opacity(0.35),
+                        backdrop.primary.opacity(0.18),
+                        Color.clear
+                    ],
+                    center: .init(x: 0.16, y: 0.38),
+                    startRadius: 30,
+                    endRadius: 520
+                )
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            } else {
+                // Bright porcelain studio gallery backdrop with subtle ambient wash from the playing album
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.964, green: 0.968, blue: 0.992),
+                        Color(red: 0.942, green: 0.946, blue: 0.976)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+
+                RadialGradient(
+                    colors: [
+                        backdrop.primary.opacity(0.15),
+                        backdrop.primary.opacity(0.05),
+                        Color.clear
+                    ],
+                    center: .init(x: 0.28, y: 0.44),
+                    startRadius: 40,
+                    endRadius: 680
+                )
+                .ignoresSafeArea()
+
+                RadialGradient(
+                    colors: [
+                        Color.white.opacity(0.70),
+                        Color.white.opacity(0.0)
+                    ],
+                    center: .init(x: 0.35, y: 0.32),
+                    startRadius: 20,
+                    endRadius: 560
+                )
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            }
         }
         .animation(.easeInOut(duration: 0.80), value: songID)
         .allowsHitTesting(false)
@@ -63,6 +100,7 @@ public struct CoverStackView: View {
     @State private var deckAlbum: Album?
     @State private var selectedAlbumForDetail: Album?
     @State private var scrollToAlbumID: String? = nil
+    @State private var playbackOwnerID = UUID()
 
     // Static cached title trimming character set to avoid per-album allocations
     private static let titleTrimSet = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'`“‘([{"))
@@ -150,7 +188,7 @@ public struct CoverStackView: View {
 
     public var body: some View {
         if let album = selectedAlbumForDetail {
-            AlbumDetailView(album: album, player: player, backTitle: "3D Turntable") {
+            AlbumDetailView(album: album, player: player, backTitle: "Vinyl Drawer") {
                 selectedAlbumForDetail = nil
             }
         } else {
@@ -170,10 +208,10 @@ public struct CoverStackView: View {
                     VStack(spacing: 12) {
                         Image(systemName: "square.stack.3d.up")
                             .font(.system(size: 48))
-                            .foregroundColor(.white.opacity(0.6))
+                            .foregroundColor(.secondary)
                         Text("No albums found")
                             .font(.headline)
-                            .foregroundColor(.white.opacity(0.8))
+                            .foregroundColor(.secondary)
                     }
                 } else {
                     HStack(spacing: 0) {
@@ -223,9 +261,9 @@ public struct CoverStackView: View {
                             .fill(
                                 LinearGradient(
                                     colors: [
-                                        Color.white.opacity(0.04),
-                                        Color.white.opacity(0.18),
-                                        Color.white.opacity(0.04)
+                                        Color.primary.opacity(0.02),
+                                        Color.primary.opacity(0.12),
+                                        Color.primary.opacity(0.02)
                                     ],
                                     startPoint: .top,
                                     endPoint: .bottom
@@ -247,9 +285,7 @@ public struct CoverStackView: View {
                 setupEndOfQueueHandler()
             }
             .onDisappear {
-                player.onEndOfQueue = nil
-                player.onNextAlbum = nil
-                player.onShuffleNext = nil
+                player.clearAlbumHandlers(ownerID: playbackOwnerID)
             }
             .onChange(of: albums.count) { _, _ in
                 buildLetterMap()
@@ -283,9 +319,12 @@ public struct CoverStackView: View {
             guard player != nil else { return false }
             return playRandomAlbumInDrawer()
         }
-        player.onEndOfQueue = handler
-        player.onNextAlbum = handler
-        player.onShuffleNext = shuffleHandler
+        player.registerAlbumHandlers(
+            ownerID: playbackOwnerID,
+            onEndOfQueue: handler,
+            onNextAlbum: handler,
+            onShuffleNext: shuffleHandler
+        )
     }
 
     @discardableResult
@@ -398,7 +437,7 @@ public struct CoverStackView: View {
                                 .tracking(1)
                             Text("• \(albums.count)")
                                 .font(.system(size: 11))
-                                .foregroundColor(.white.opacity(0.65))
+                                .foregroundColor(.secondary)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
@@ -406,10 +445,10 @@ public struct CoverStackView: View {
                             Capsule()
                                 .fill(.ultraThinMaterial)
                                 .overlay(
-                                    Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1)
+                                    Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 1)
                                 )
                         )
-                        .foregroundColor(.white)
+                        .foregroundColor(.primary)
 
                         Spacer()
 
@@ -434,10 +473,10 @@ public struct CoverStackView: View {
                                     Capsule()
                                         .fill(.ultraThinMaterial)
                                         .overlay(
-                                            Capsule().stroke(Color.white.opacity(0.14), lineWidth: 1)
+                                            Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 1)
                                         )
                                 )
-                                .foregroundColor(.white)
+                                .foregroundColor(.primary)
                             }
                             .buttonStyle(.plain)
                             .help("Jump to currently playing album: \(playing.title)")
@@ -499,14 +538,14 @@ public struct CoverStackView: View {
                             .fill(.ultraThinMaterial)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .stroke(Color.white.opacity(0.25), lineWidth: 1)
+                                    .stroke(Color.primary.opacity(0.14), lineWidth: 1)
                             )
-                            .shadow(color: Color.black.opacity(0.5), radius: 20, x: 0, y: 6)
+                            .shadow(color: Color.black.opacity(0.18), radius: 18, x: 0, y: 6)
                             .frame(width: 80, height: 80)
 
                         Text(letter)
                             .font(.system(size: 42, weight: .bold, design: .rounded))
-                            .foregroundColor(.white)
+                            .foregroundColor(.primary)
                     }
                     .allowsHitTesting(false)
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
@@ -515,7 +554,7 @@ public struct CoverStackView: View {
                 }
             }
             .frame(width: 395)
-            .background(Color.black.opacity(0.18))
+            .background(Color.primary.opacity(0.035))
             .onChange(of: scrollToAlbumID) { _, targetID in
                 if let id = targetID {
                     withAnimation(.spring(response: 0.42, dampingFraction: 0.80)) {
@@ -539,12 +578,12 @@ public struct CoverStackView: View {
                     .font(.system(size: 8.5, weight: isSelected ? .bold : (hasAlbums ? .semibold : .regular), design: .rounded))
                     .foregroundColor(
                         isSelected ? .white :
-                        (hasAlbums ? (isHovered ? .white : .white.opacity(0.85)) : .white.opacity(0.20))
+                        (hasAlbums ? (isHovered ? .primary : .primary.opacity(0.75)) : .secondary.opacity(0.32))
                     )
                     .frame(width: 14, height: 11)
                     .background(
                         Circle()
-                            .fill(isSelected ? Color.accentColor : (isHovered && hasAlbums ? Color.white.opacity(0.18) : Color.clear))
+                            .fill(isSelected ? Color.accentColor : (isHovered && hasAlbums ? Color.primary.opacity(0.12) : Color.clear))
                             .frame(width: 12, height: 12)
                     )
                     .contentShape(Rectangle())
@@ -568,9 +607,9 @@ public struct CoverStackView: View {
             Capsule()
                 .fill(.ultraThinMaterial)
                 .overlay(
-                    Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1)
+                    Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 1)
                 )
-                .shadow(color: Color.black.opacity(0.35), radius: 8, x: 1, y: 1)
+                .shadow(color: Color.black.opacity(0.12), radius: 6, x: 1, y: 1)
         )
         .gesture(
             DragGesture(minimumDistance: 1)
@@ -605,7 +644,7 @@ public struct CoverStackView: View {
                     .frame(width: 24, height: availableHeight)
                     .overlay(
                         Capsule()
-                            .fill(Color.white.opacity(isHoveringScrubber || isScrubbing ? 0.22 : 0.08))
+                            .fill(Color.primary.opacity(isHoveringScrubber || isScrubbing ? 0.22 : 0.09))
                             .frame(width: (isHoveringScrubber || isScrubbing) ? 4 : 2.5, height: availableHeight)
                     )
                     .offset(y: topInset)
@@ -628,9 +667,9 @@ public struct CoverStackView: View {
 
                 // Sliding Pill
                 Capsule()
-                    .fill(Color.white.opacity(isScrubbing ? 0.95 : (isHoveringScrubber ? 0.80 : 0.45)))
+                    .fill(Color.primary.opacity(isScrubbing ? 0.85 : (isHoveringScrubber ? 0.65 : 0.35)))
                     .frame(width: (isHoveringScrubber || isScrubbing) ? 7 : 4, height: pillHeight)
-                    .shadow(color: Color.black.opacity(0.3), radius: 3, x: 0, y: 1)
+                    .shadow(color: Color.black.opacity(0.15), radius: 2, x: 0, y: 1)
                     .offset(x: -8, y: pillY)
                     .allowsHitTesting(false)
 
@@ -647,11 +686,11 @@ public struct CoverStackView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(album.title)
                                 .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(.white)
+                                .foregroundColor(.primary)
                                 .lineLimit(1)
                             Text(album.artistName)
                                 .font(.system(size: 10))
-                                .foregroundColor(.white.opacity(0.8))
+                                .foregroundColor(.secondary)
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: 140, alignment: .leading)
@@ -663,9 +702,9 @@ public struct CoverStackView: View {
                             .fill(.ultraThinMaterial)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .stroke(Color.white.opacity(0.20), lineWidth: 1)
+                                    .stroke(Color.primary.opacity(0.12), lineWidth: 1)
                             )
-                            .shadow(color: Color.black.opacity(0.5), radius: 10, x: 0, y: 4)
+                            .shadow(color: Color.black.opacity(0.18), radius: 10, x: 0, y: 4)
                     )
                     .offset(x: -30, y: min(max(topInset, pillY - 4), topInset + availableHeight - 40))
                     .transition(.opacity.combined(with: .scale(scale: 0.95)))

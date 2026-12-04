@@ -4,7 +4,7 @@ import AppKit
 public enum RecentlyAddedDisplayMode: String, CaseIterable, Identifiable {
     case songs = "Songs"
     case grid = "Grid"
-    case stack = "3D Stack"
+    case stack = "Vinyl Drawer"
 
     public var id: String { rawValue }
 }

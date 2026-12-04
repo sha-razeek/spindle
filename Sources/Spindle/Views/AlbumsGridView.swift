@@ -2,7 +2,7 @@ import SwiftUI
 
 public enum AlbumDisplayMode: String, CaseIterable, Identifiable {
     case grid = "Grid"
-    case stack = "3D Stack"
+    case stack = "Vinyl Drawer"
 
     public var id: String { rawValue }
 }

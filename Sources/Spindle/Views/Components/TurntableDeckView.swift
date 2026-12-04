@@ -10,6 +10,7 @@ public struct TurntableDeckView: View {
     var onOpenNowPlaying: (() -> Void)? = nil
     var onEject: (() -> Void)? = nil
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var artworkImage: NSImage?
     @State private var isHoveringVinyl: Bool = false
 
@@ -56,8 +57,8 @@ public struct TurntableDeckView: View {
             // Vertical constraint: ensure deck + details + margins fit comfortably
             let maxSleeveH: CGFloat = max(320, availableH - 135)
 
-            // Horizontal constraint: total deck frame width is (sleeveSize * 1.52 + 120)
-            let maxSleeveW: CGFloat = max(320, (availableW - minLeftPadding - minRightMargin - 120) / 1.52)
+            // Horizontal constraint: total deck frame width accounts for sleeve + vinyl + right-mounted tonearm pivot
+            let maxSleeveW: CGFloat = max(280, (availableW - minLeftPadding - minRightMargin - 60) / 1.68)
 
             // Dynamic sleeve size: up to 920pt on ultra-large 4K / 5K screens
             let sleeveSize: CGFloat = min(920, min(maxSleeveH, maxSleeveW))
@@ -65,7 +66,7 @@ public struct TurntableDeckView: View {
             let tonearmScale: CGFloat = sleeveSize * 0.98
 
             // Deck width and dynamic left margin to center the turntable across wide screens
-            let deckFrameWidth: CGFloat = sleeveSize + discSlideOffset + 120
+            let deckFrameWidth: CGFloat = sleeveSize * 1.68 + 40
             let spareWidth: CGFloat = max(0, availableW - (deckFrameWidth + minLeftPadding + minRightMargin))
             let leftPadding: CGFloat = minLeftPadding + spareWidth * 0.40
 
@@ -74,9 +75,9 @@ public struct TurntableDeckView: View {
             let spindleX: CGFloat = discSlideOffset + sleeveSize * 0.50 // = sleeveSize * 1.02
             let spindleY: CGFloat = sleeveSize * 0.50
 
-            // Tonearm pivot coordinates (identical between empty deck & loaded deck):
-            let tonearmPivotX: CGFloat = spindleX + sleeveSize * 0.365
-            let tonearmPivotY: CGFloat = spindleY - sleeveSize * 0.396
+            // Tonearm pivot coordinates shifted right so the resting tonearm & headshell sit cleanly outside the disc:
+            let tonearmPivotX: CGFloat = spindleX + sleeveSize * 0.54
+            let tonearmPivotY: CGFloat = spindleY - sleeveSize * 0.38
             let tScale = tonearmScale / 380.0
 
             let deckSpacing = max(18.0, min(28.0, sleeveSize * 0.028))
@@ -140,17 +141,17 @@ public struct TurntableDeckView: View {
                             Text("NOW PLAYING")
                                 .font(.system(size: badgeSize, weight: .bold))
                                 .tracking(1.2)
-                                .foregroundColor(.white.opacity(0.70))
+                                .foregroundColor(.secondary)
                         }
 
                         Text(displayedSong?.title ?? album.title)
                             .font(.system(size: titleSize, weight: .bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(.primary)
                             .lineLimit(1)
 
                         Text(displayedSong?.artistName ?? album.artistName)
                             .font(.system(size: artistSize, weight: .medium))
-                            .foregroundColor(.white.opacity(0.85))
+                            .foregroundColor(.primary.opacity(0.80))
                             .lineLimit(1)
 
                         HStack(spacing: 8) {
@@ -169,7 +170,7 @@ public struct TurntableDeckView: View {
                             Text(album.formattedDuration)
                         }
                         .font(.system(size: metaSize))
-                        .foregroundColor(.white.opacity(0.60))
+                        .foregroundColor(.secondary)
                     }
                     .frame(width: sleeveSize, alignment: .leading)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -366,7 +367,7 @@ public struct TurntableDeckView: View {
                 )
                 .allowsHitTesting(false)
             }
-            .frame(width: size + discSlideOffset + 120, height: size, alignment: .leading)
+            .frame(width: size * 1.68 + 40, height: size, alignment: .leading)
 
             // Welcoming subtitle directly beneath the deck (left-aligned)
             let readyIconSize = max(15.0, min(20.0, size * 0.022))
@@ -380,12 +381,12 @@ public struct TurntableDeckView: View {
                     Text("TURNTABLE READY")
                         .font(.system(size: readyTitleSize, weight: .bold))
                         .tracking(1.4)
-                        .foregroundColor(.white.opacity(0.85))
+                        .foregroundColor(.primary)
                 }
 
                 Text("Select an LP from the crate on the right to start playing")
                     .font(.system(size: readySubSize))
-                    .foregroundColor(.white.opacity(0.60))
+                    .foregroundColor(.secondary)
             }
             .frame(width: size, alignment: .leading)
         }
@@ -435,7 +436,7 @@ public struct TurntableDeckView: View {
             SleeveWithNotchShape(hasNotch: true, cornerRadius: notchCornerRadius, notchDepth: size * 0.12, notchHeight: size * 0.22)
                 .stroke(Color.white.opacity(0.24), lineWidth: 1.2)
         )
-        .shadow(color: Color.black.opacity(0.55), radius: 24, x: -6, y: 12)
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.55 : 0.28), radius: 22, x: -5, y: 12)
     }
 
     private func loadArtwork() async {

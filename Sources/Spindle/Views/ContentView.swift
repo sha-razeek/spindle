@@ -5,6 +5,8 @@ public enum NavigationItem: Hashable {
     case artists
     case albums
     case songs
+    case recordWall
+    case shelf
     case coverStack
     case playlists
     case userPlaylist(UUID)
@@ -13,7 +15,9 @@ public enum NavigationItem: Hashable {
 public enum LibraryViewMode: String, CaseIterable, Identifiable {
     case songs = "Songs"
     case grid = "Grid"
-    case stack = "3D Stack"
+    case recordWall = "Record Wall"
+    case shelf = "Shelf"
+    case stack = "Vinyl Drawer"
 
     public var id: String { rawValue }
 }
@@ -23,6 +27,8 @@ public struct ContentView: View {
     @StateObject private var player = AudioPlayer.shared
     @StateObject private var playlistManager = PlaylistManager.shared
 
+    @Environment(\.colorScheme) private var colorScheme
+
     @State private var selectedItem: NavigationItem? = .recentlyAdded
     @State private var recentlyAddedDisplayMode: RecentlyAddedDisplayMode = .grid
     @State private var showExpandedNowPlaying: Bool = false
@@ -30,138 +36,29 @@ public struct ContentView: View {
     @State private var sidebarRenamingPlaylist: UserPlaylist? = nil
     @State private var sidebarDeletingPlaylist: UserPlaylist? = nil
 
+    // Floating Liquid Glass Sidebar state (visible on startup, hover left edge to launch)
+    @State private var isSidebarVisible: Bool = true
+    @State private var isSidebarPinned: Bool = false
+    @State private var isHoveringSidebar: Bool = false
+    @State private var isHoveringEdgeTrigger: Bool = false
+    @State private var hoveredSidebarItem: NavigationItem? = nil
+    @State private var sidebarHideTask: Task<Void, Never>? = nil
+
     private let appleMusicBlue = Color(red: 0.004, green: 0.471, blue: 0.941)
 
     public init() {}
 
+    private var isSidebarModalOpen: Bool {
+        showSidebarNewPlaylistSheet || sidebarRenamingPlaylist != nil || sidebarDeletingPlaylist != nil
+    }
+
+    private var useDarkSidebarGlass: Bool {
+        isDarkTopBar || colorScheme == .dark
+    }
+
     public var body: some View {
-        NavigationSplitView {
-            // MARK: - Sidebar
-            List(selection: $selectedItem) {
-                Section("Library") {
-                    sidebarRow(
-                        title: "Recently Added",
-                        icon: "clock",
-                        item: .recentlyAdded,
-                        count: nil
-                    )
-
-                    sidebarRow(
-                        title: "Artists",
-                        icon: "music.mic",
-                        item: .artists,
-                        count: nil
-                    )
-
-                    sidebarRow(
-                        title: "Albums",
-                        icon: "square.stack",
-                        item: .albums,
-                        count: library.albums.count
-                    )
-
-                    sidebarRow(
-                        title: "Songs",
-                        icon: "music.note",
-                        item: .songs,
-                        count: library.songs.count
-                    )
-
-                    sidebarRow(
-                        title: "3D Covers",
-                        icon: "square.stack.3d.up.fill",
-                        item: .coverStack,
-                        count: nil
-                    )
-                }
-
-                Section {
-                    sidebarRow(
-                        title: "All Playlists",
-                        icon: "music.note.list",
-                        item: .playlists,
-                        count: playlistManager.playlists.count
-                    )
-
-                    ForEach(playlistManager.playlists) { playlist in
-                        sidebarRow(
-                            title: playlist.name,
-                            icon: "list.bullet.rectangle.portrait",
-                            item: .userPlaylist(playlist.id),
-                            count: playlist.trackCount
-                        )
-                        .contextMenu {
-                            let resolved = library.resolveSongs(for: playlist)
-                            if let first = resolved.first {
-                                Button("Play") {
-                                    player.play(song: first, inContext: resolved)
-                                }
-                                Divider()
-                            }
-                            Button("Rename…") {
-                                sidebarRenamingPlaylist = playlist
-                            }
-                            Button("Delete Playlist", role: .destructive) {
-                                sidebarDeletingPlaylist = playlist
-                            }
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text("Playlists")
-                        Spacer()
-                        Button {
-                            showSidebarNewPlaylistSheet = true
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("New Empty Playlist")
-                    }
-                }
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
-            .safeAreaInset(edge: .bottom) {
-                // Bottom Library Status
-                VStack(spacing: 6) {
-                    Divider()
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(library.isLoading ? Color.orange : Color.green)
-                                    .frame(width: 7, height: 7)
-                                Text("Apple Music Library")
-                                    .font(.caption2)
-                                    .fontWeight(.medium)
-                            }
-                            Text("\(library.localItemsCount) local • 0 bytes duplicated")
-                                .font(.system(size: 10))
-                                .foregroundColor(.secondary)
-                        }
-                        Spacer()
-                        Button {
-                            Task {
-                                await library.loadLibrary()
-                            }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Refresh Library")
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 10)
-                }
-                .background(.ultraThinMaterial)
-            }
-        } detail: {
-            // MARK: - Main Content Area
+        ZStack(alignment: .leading) {
+            // MARK: - Full-Bleed Main Content Area
             VStack(spacing: 0) {
                 if showExpandedNowPlaying {
                     ExpandedNowPlayingView(
@@ -202,7 +99,7 @@ public struct ContentView: View {
                     .padding(32)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    // MARK: - Main Content Area with Floating Liquid Glass Bar
+                    // MARK: - Main Content Area with Floating Liquid Glass Now Playing Bar
                     ZStack(alignment: .bottom) {
                         // Content switcher
                         Group {
@@ -229,6 +126,28 @@ public struct ContentView: View {
                                 )
                             case .songs:
                                 SongsListView(songs: library.songs, player: player)
+                            case .recordWall:
+                                RecordWallView(
+                                    albums: library.albums,
+                                    player: player,
+                                    showsAlphabetScrubber: library.albumSortOption == .name && library.albumSortAscending,
+                                    onOpenNowPlaying: {
+                                        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
+                                            showExpandedNowPlaying = true
+                                        }
+                                    }
+                                )
+                            case .shelf:
+                                ShelfView(
+                                    albums: library.albums,
+                                    player: player,
+                                    showsAlphabetJump: library.albumSortOption == .name && library.albumSortAscending,
+                                    onOpenNowPlaying: {
+                                        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
+                                            showExpandedNowPlaying = true
+                                        }
+                                    }
+                                )
                             case .coverStack:
                                 CoverStackView(
                                     albums: library.albums,
@@ -282,37 +201,80 @@ public struct ContentView: View {
                     }
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .automatic) {
-                    HStack(spacing: 12) {
-                        if selectedItem == .albums || selectedItem == .coverStack {
-                            ToolbarAlbumSortControl(
-                                sortOption: library.albumSortOption,
-                                ascending: library.albumSortAscending,
-                                isDarkBackground: isDarkTopBar
-                            ) { option in
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    library.setAlbumSort(option)
-                                }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    if isSidebarVisible && !isSidebarPinned && !isHoveringSidebar && !isSidebarModalOpen {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                            isSidebarVisible = false
+                        }
+                    }
+                }
+            )
+
+            // MARK: - Left-Edge Hover Trigger Zone (Launches Floating Glass Sidebar)
+            if !isSidebarVisible {
+                leftEdgeHoverTrigger
+                    .zIndex(40)
+            }
+
+            // MARK: - Floating Liquid Glass Sidebar
+            if isSidebarVisible {
+                floatingGlassSidebar
+                    .padding(.leading, 14)
+                    .padding(.top, 10)
+                    .padding(.bottom, 16)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                    .zIndex(50)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    cancelSidebarHideTask()
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                        isSidebarVisible.toggle()
+                    }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(isDarkTopBar ? .white : .primary)
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("\\", modifiers: [.command])
+                .help(isSidebarVisible ? "Hide Sidebar (⌘\\)" : "Show Sidebar (⌘\\) or hover left edge")
+            }
+
+            ToolbarItem(placement: .automatic) {
+                HStack(spacing: 12) {
+                    if selectedItem == .albums || selectedItem == .recordWall || selectedItem == .shelf || selectedItem == .coverStack {
+                        ToolbarAlbumSortControl(
+                            sortOption: library.albumSortOption,
+                            ascending: library.albumSortAscending,
+                            isDarkBackground: isDarkTopBar
+                        ) { option in
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                library.setAlbumSort(option)
                             }
                         }
-
-                        if selectedItem == .songs || selectedItem == .albums || selectedItem == .coverStack {
-                            ToolbarViewModeSwitcher(selectedItem: $selectedItem, isDarkBackground: isDarkTopBar)
-                        } else if selectedItem == .recentlyAdded || selectedItem == nil {
-                            ToolbarRecentlyAddedSwitcher(displayMode: $recentlyAddedDisplayMode, isDarkBackground: isDarkTopBar)
-                        }
-
-                        ToolbarSearchField(
-                            query: $library.searchQuery,
-                            prompt: searchPrompt,
-                            isDarkBackground: isDarkTopBar
-                        )
                     }
-                    .fixedSize(horizontal: true, vertical: false)
+
+                    if selectedItem == .songs || selectedItem == .albums || selectedItem == .recordWall || selectedItem == .shelf || selectedItem == .coverStack {
+                        ToolbarViewModeSwitcher(selectedItem: $selectedItem, isDarkBackground: isDarkTopBar)
+                    } else if selectedItem == .recentlyAdded || selectedItem == nil {
+                        ToolbarRecentlyAddedSwitcher(displayMode: $recentlyAddedDisplayMode, isDarkBackground: isDarkTopBar)
+                    }
+
+                    ToolbarSearchField(
+                        query: $library.searchQuery,
+                        prompt: searchPrompt,
+                        isDarkBackground: isDarkTopBar
+                    )
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
-            .toolbarBackground(.hidden, for: .windowToolbar)
         }
         .onAppear {
             setupGlobalAlbumHandlers()
@@ -390,7 +352,7 @@ public struct ContentView: View {
     }
 
     private var isDarkTopBar: Bool {
-        showExpandedNowPlaying || is3DViewActive
+        showExpandedNowPlaying
     }
 
     private var searchPrompt: String {
@@ -456,28 +418,351 @@ public struct ContentView: View {
         return true
     }
 
-    @ViewBuilder
-    private func sidebarRow(title: String, icon: String, item: NavigationItem, count: Int?) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16.5, weight: .medium))
-                .foregroundColor(appleMusicBlue)
-                .frame(width: 24, alignment: .center)
+    // MARK: - Left-Edge Hover Trigger & Subtle Handle Affordance
+    private var leftEdgeHoverTrigger: some View {
+        ZStack(alignment: .leading) {
+            Color.black.opacity(0.001)
+                .frame(width: 18)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
 
-            Text(title)
-                .font(.system(size: 14, weight: selectedItem == item ? .semibold : .regular))
-                .foregroundColor(.primary)
-
-            Spacer()
-
-            if let count = count {
-                Text(count.formatted())
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundColor(.secondary)
+            // Whisper-subtle frosted edge pill hinting that hovering launches the sidebar
+            Capsule()
+                .fill(useDarkSidebarGlass ? Color.white.opacity(0.32) : Color.primary.opacity(0.18))
+                .frame(width: 4, height: 50)
+                .padding(.leading, 4)
+                .shadow(color: Color.black.opacity(0.12), radius: 3, x: 0, y: 1)
+                .allowsHitTesting(false)
+        }
+        .onHover { hovering in
+            isHoveringEdgeTrigger = hovering
+            if hovering {
+                cancelSidebarHideTask()
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                    isSidebarVisible = true
+                }
             }
         }
-        .padding(.vertical, 4)
-        .tag(item)
+    }
+
+    // MARK: - Floating Liquid Glass Sidebar Panel
+    private var floatingGlassSidebar: some View {
+        let primaryInk: Color = useDarkSidebarGlass ? .white : .primary
+        let secondaryInk: Color = useDarkSidebarGlass ? Color.white.opacity(0.62) : .secondary
+        let dividerColor: Color = useDarkSidebarGlass ? Color.white.opacity(0.12) : Color.primary.opacity(0.08)
+
+        return VStack(spacing: 0) {
+            // Top Glass Header with Pin & Collapse Actions
+            HStack(spacing: 8) {
+                Text("LIBRARY")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .tracking(1.1)
+                    .foregroundColor(secondaryInk)
+
+                Spacer()
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isSidebarPinned.toggle()
+                    }
+                    if isSidebarPinned {
+                        cancelSidebarHideTask()
+                    }
+                } label: {
+                    Image(systemName: isSidebarPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(isSidebarPinned ? appleMusicBlue : secondaryInk)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            Circle()
+                                .fill(isSidebarPinned ? appleMusicBlue.opacity(0.16) : Color.clear)
+                        )
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(isSidebarPinned ? "Unpin Floating Sidebar" : "Pin Floating Sidebar")
+
+                Button {
+                    cancelSidebarHideTask()
+                    isSidebarPinned = false
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                        isSidebarVisible = false
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(secondaryInk)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Hide Sidebar")
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 8)
+
+            // Scrollable Navigation Items
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 3) {
+                    sidebarRow(title: "Recently Added", icon: "clock", item: .recentlyAdded, count: nil)
+                    sidebarRow(title: "Artists", icon: "music.mic", item: .artists, count: nil)
+                    sidebarRow(title: "Albums", icon: "square.stack", item: .albums, count: library.albums.count)
+                    sidebarRow(title: "Songs", icon: "music.note", item: .songs, count: library.songs.count)
+                    sidebarRow(title: "Record Wall", icon: "rectangle.split.3x1", item: .recordWall, count: nil)
+                    sidebarRow(title: "Shelf", icon: "books.vertical", item: .shelf, count: nil)
+                    sidebarRow(title: "Vinyl Drawer", icon: "square.stack.3d.up.fill", item: .coverStack, count: nil)
+
+                    Rectangle()
+                        .fill(dividerColor)
+                        .frame(height: 0.8)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 10)
+
+                    // Playlists Section Header
+                    HStack {
+                        Text("PLAYLISTS")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .tracking(1.1)
+                            .foregroundColor(secondaryInk)
+                        Spacer()
+                        Button {
+                            cancelSidebarHideTask()
+                            showSidebarNewPlaylistSheet = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(secondaryInk)
+                                .frame(width: 20, height: 20)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("New Empty Playlist")
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 4)
+
+                    sidebarRow(
+                        title: "All Playlists",
+                        icon: "music.note.list",
+                        item: .playlists,
+                        count: playlistManager.playlists.count
+                    )
+
+                    ForEach(playlistManager.playlists) { playlist in
+                        sidebarRow(
+                            title: playlist.name,
+                            icon: "list.bullet.rectangle.portrait",
+                            item: .userPlaylist(playlist.id),
+                            count: playlist.trackCount
+                        )
+                        .contextMenu {
+                            let resolved = library.resolveSongs(for: playlist)
+                            if let first = resolved.first {
+                                Button("Play") {
+                                    player.play(song: first, inContext: resolved)
+                                }
+                                Divider()
+                            }
+                            Button("Rename…") {
+                                cancelSidebarHideTask()
+                                sidebarRenamingPlaylist = playlist
+                            }
+                            Button("Delete Playlist", role: .destructive) {
+                                cancelSidebarHideTask()
+                                sidebarDeletingPlaylist = playlist
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+            }
+
+            Rectangle()
+                .fill(dividerColor)
+                .frame(height: 0.8)
+                .padding(.horizontal, 12)
+
+            // Bottom Apple Music Library Status Footer
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(library.isLoading ? Color.orange : Color.green)
+                            .frame(width: 7, height: 7)
+                        Text("Apple Music Library")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(primaryInk)
+                    }
+                    Text("\(library.localItemsCount) local • 0 bytes duplicated")
+                        .font(.system(size: 9.5))
+                        .foregroundColor(secondaryInk)
+                }
+                Spacer()
+                Button {
+                    Task {
+                        await library.loadLibrary()
+                    }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(secondaryInk)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Refresh Library")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+        }
+        .frame(width: 238)
+        .frame(maxHeight: .infinity)
+        // MARK: - Apple Liquid Glass Floating Panel Styling
+        .background(
+            ZStack {
+                // 1. Frosted ultra-thin blur material
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(.ultraThinMaterial)
+
+                // 2. Adaptive glass luminance wash
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(
+                        useDarkSidebarGlass
+                            ? LinearGradient(
+                                colors: [
+                                    Color.black.opacity(0.36),
+                                    Color.black.opacity(0.26),
+                                    Color.black.opacity(0.38)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                            : LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.62),
+                                    Color.white.opacity(0.38),
+                                    Color.white.opacity(0.52)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                    )
+
+                // 3. Liquid glass top-leading specular sheen
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(useDarkSidebarGlass ? 0.14 : 0.42),
+                                Color.white.opacity(0.02),
+                                Color.white.opacity(useDarkSidebarGlass ? 0.06 : 0.18)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+
+                // 4. Crisp specular glass perimeter highlight rim
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(useDarkSidebarGlass ? 0.34 : 0.85),
+                                Color.white.opacity(useDarkSidebarGlass ? 0.10 : 0.28),
+                                Color.white.opacity(useDarkSidebarGlass ? 0.22 : 0.55)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.0
+                    )
+            }
+        )
+        .shadow(color: Color.black.opacity(useDarkSidebarGlass ? 0.42 : 0.16), radius: 26, x: 4, y: 12)
+        .shadow(color: Color.black.opacity(0.07), radius: 5, x: 0, y: 2)
+        .onHover { hovering in
+            isHoveringSidebar = hovering
+            if hovering {
+                cancelSidebarHideTask()
+            } else {
+                scheduleSidebarHideIfNeeded()
+            }
+        }
+    }
+
+    private func cancelSidebarHideTask() {
+        sidebarHideTask?.cancel()
+        sidebarHideTask = nil
+    }
+
+    private func scheduleSidebarHideIfNeeded(delayNanoseconds: UInt64 = 420_000_000) {
+        cancelSidebarHideTask()
+        guard !isSidebarPinned && !isSidebarModalOpen else { return }
+        sidebarHideTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: delayNanoseconds)
+            guard !Task.isCancelled else { return }
+            if !isHoveringSidebar && !isHoveringEdgeTrigger && !isSidebarPinned && !isSidebarModalOpen {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                    isSidebarVisible = false
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sidebarRow(title: String, icon: String, item: NavigationItem, count: Int?) -> some View {
+        let isSelected = (selectedItem == item)
+        let isHovered = (hoveredSidebarItem == item)
+        let primaryInk: Color = useDarkSidebarGlass ? .white : .primary
+        let secondaryInk: Color = useDarkSidebarGlass ? Color.white.opacity(0.62) : .secondary
+
+        Button {
+            selectedItem = item
+            if !isSidebarPinned {
+                scheduleSidebarHideIfNeeded(delayNanoseconds: 220_000_000)
+            }
+        } label: {
+            HStack(spacing: 11) {
+                Image(systemName: icon)
+                    .font(.system(size: 14.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundColor(isSelected ? (useDarkSidebarGlass ? .white : appleMusicBlue) : appleMusicBlue)
+                    .frame(width: 22, alignment: .center)
+
+                Text(title)
+                    .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
+                    .foregroundColor(primaryInk)
+                    .lineLimit(1)
+
+                Spacer()
+
+                if let count = count {
+                    Text(count.formatted())
+                        .font(.system(size: 11.5, weight: .regular))
+                        .foregroundColor(secondaryInk)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? (useDarkSidebarGlass ? Color.white.opacity(0.18) : appleMusicBlue.opacity(0.14))
+                            : (isHovered ? (useDarkSidebarGlass ? Color.white.opacity(0.08) : Color.primary.opacity(0.06)) : Color.clear)
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            if hovering {
+                hoveredSidebarItem = item
+            } else if hoveredSidebarItem == item {
+                hoveredSidebarItem = nil
+            }
+        }
     }
 }
 
@@ -759,6 +1044,8 @@ struct ToolbarViewModeSwitcher: View {
         switch selectedItem {
         case .songs: return .songs
         case .albums: return .grid
+        case .recordWall: return .recordWall
+        case .shelf: return .shelf
         case .coverStack: return .stack
         default: return .songs
         }
@@ -778,7 +1065,19 @@ struct ToolbarViewModeSwitcher: View {
                 }
             }
 
-            switcherButton(icon: "square.stack.3d.up.fill", mode: .stack, help: "3D Covers") {
+            switcherButton(icon: "rectangle.split.3x1", mode: .recordWall, help: "Record Wall") {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    selectedItem = .recordWall
+                }
+            }
+
+            switcherButton(icon: "books.vertical", mode: .shelf, help: "Shelf") {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    selectedItem = .shelf
+                }
+            }
+
+            switcherButton(icon: "square.stack.3d.up.fill", mode: .stack, help: "Vinyl Drawer") {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     selectedItem = .coverStack
                 }
@@ -853,7 +1152,7 @@ struct ToolbarRecentlyAddedSwitcher: View {
                 }
             }
 
-            switcherButton(icon: "square.stack.3d.up.fill", mode: .stack, help: "3D Covers") {
+            switcherButton(icon: "square.stack.3d.up.fill", mode: .stack, help: "Vinyl Drawer") {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     displayMode = .stack
                 }

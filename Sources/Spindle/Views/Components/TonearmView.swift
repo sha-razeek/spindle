@@ -28,9 +28,9 @@ public struct TonearmView: View {
             let date = timeline.date.timeIntervalSinceReferenceDate
             let needleJitter = isPlaying ? (sin(date * 14.0) * 0.15) : 0.0
 
-            // Resting angle: -2.0° (straight vertical/slightly away from record)
-            // Playing angle: +16.5° (needle tracking on vinyl music grooves)
-            let angle: Double = isPlaying ? (16.5 + needleJitter) : -2.0
+            // Resting angle: -4.0° (wand and angled headshell rest cleanly outside the right edge of the disc)
+            // Playing angle: +23.5° (stylus lands centered on the vinyl music grooves at near-tangent alignment)
+            let angle: Double = isPlaying ? (23.5 + needleJitter) : -4.0
 
             ZStack(alignment: .topLeading) {
                 // 1. Stationary Pedestal Base (Fixed on the deck, does not rotate)
