@@ -32,6 +32,7 @@ public final class ArtworkLoader: @unchecked Sendable {
 
     private let cache = NSCache<NSString, NSImage>()
     private let thumbnailCache = NSCache<NSString, NSImage>()
+    private let smallThumbnailCache = NSCache<NSString, NSImage>()
     private let colorCache = NSCache<NSString, SpineColors>()
     private let backdropCache = NSCache<NSString, BackdropPalette>()
     private var itunesLibrary: ITLibrary?
@@ -42,7 +43,8 @@ public final class ArtworkLoader: @unchecked Sendable {
 
     public init() {
         cache.countLimit = 1500
-        thumbnailCache.countLimit = 3500
+        thumbnailCache.countLimit = 2500
+        smallThumbnailCache.countLimit = 4000
         colorCache.countLimit = 5000
         backdropCache.countLimit = 5000
     }
@@ -73,8 +75,21 @@ public final class ArtworkLoader: @unchecked Sendable {
         cache.object(forKey: song.id as NSString)
     }
 
-    public func cachedThumbnail(for song: Song) -> NSImage? {
-        thumbnailCache.object(forKey: song.id as NSString) ?? cache.object(forKey: song.id as NSString)
+    public func cachedThumbnail(for song: Song, minPixelSize: CGFloat = 0) -> NSImage? {
+        let key = song.id as NSString
+        // 1. Prefer full-resolution cache first if already loaded
+        if let full = cache.object(forKey: key) {
+            return full
+        }
+        // 2. Crisp gallery thumbnail tier (>= 640px, or native resolution if source is smaller)
+        if let thumb = thumbnailCache.object(forKey: key) {
+            return thumb
+        }
+        // 3. Lightweight small-icon tier (128px) ONLY for small rows/bars so it never blurs gallery covers
+        if minPixelSize > 0 && minPixelSize <= 160, let small = smallThumbnailCache.object(forKey: key) {
+            return small
+        }
+        return nil
     }
 
     public func preheatThumbnails(for albums: [Album], count: Int = 35) {
@@ -83,52 +98,52 @@ public final class ArtworkLoader: @unchecked Sendable {
             guard let self = self else { return }
             for album in slice {
                 guard let song = album.representativeSong else { continue }
-                if self.cachedThumbnail(for: song) == nil {
-                    _ = await self.loadThumbnail(for: song, maxPixelSize: 380)
+                if self.cachedThumbnail(for: song, minPixelSize: 600) == nil {
+                    _ = await self.loadThumbnail(for: song, maxPixelSize: 640)
                 }
             }
         }
     }
 
-    public func loadThumbnail(for song: Song, maxPixelSize: CGFloat = 380) async -> NSImage? {
+    public func loadThumbnail(for song: Song, maxPixelSize: CGFloat = 640) async -> NSImage? {
         if Task.isCancelled { return nil }
 
         let songID = song.id
-        let cacheKey = songID as NSString
-        if let cached = thumbnailCache.object(forKey: cacheKey) {
+        let isSmallTier = maxPixelSize <= 160
+        let targetPixels: CGFloat = isSmallTier ? max(128, maxPixelSize) : max(640, maxPixelSize)
+
+        if let cached = cachedThumbnail(for: song, minPixelSize: isSmallTier ? 120 : targetPixels) {
             return cached
-        }
-        if let cachedLarge = cache.object(forKey: cacheKey) {
-            return cachedLarge
         }
 
         let pid = song.persistentID
         let itItem = withLock { itemsByPID[UInt64(pid)] }
         let location = song.location
+        let flightKey = isSmallTier ? "\(songID)-sm" : "\(songID)-lg-\(Int(targetPixels))"
 
         let task = withLock { () -> Task<NSImage?, Never> in
-            if let existing = self.inFlightThumbnails[songID] {
+            if let existing = self.inFlightThumbnails[flightKey] {
                 return existing
             }
-            let newTask = Task.detached(priority: .userInitiated) { [weak self, itItem, location, songID] () -> NSImage? in
+            let newTask = Task.detached(priority: .userInitiated) { [weak self, itItem, location, songID, targetPixels, isSmallTier] () -> NSImage? in
                 guard let self = self else { return nil }
                 if Task.isCancelled { return nil }
 
                 var loadedThumb: NSImage? = nil
 
-                // 1. Try reading iTunes Library artwork data at thumbnail size
+                // 1. Try reading iTunes Library artwork data at requested resolution
                 if let itItem = itItem, let art = itItem.artwork {
-                    if let data = art.imageData, let img = self.createThumbnail(from: data, maxPixelSize: maxPixelSize) {
+                    if let data = art.imageData, let img = self.createThumbnail(from: data, maxPixelSize: targetPixels) {
                         loadedThumb = img
                     } else if let img = art.image {
-                        loadedThumb = self.downsample(image: img, maxPixelSize: maxPixelSize)
+                        loadedThumb = self.downsample(image: img, maxPixelSize: targetPixels)
                     }
                 }
 
                 // 2. Fallback: extract embedded artwork directly from the audio file using AVAsset
                 if loadedThumb == nil, let location = location {
                     if let img = await self.extractArtworkFromFile(url: location) {
-                        loadedThumb = self.downsample(image: img, maxPixelSize: maxPixelSize)
+                        loadedThumb = self.downsample(image: img, maxPixelSize: targetPixels)
                     }
                 }
 
@@ -136,22 +151,28 @@ public final class ArtworkLoader: @unchecked Sendable {
                 if Task.isCancelled { return nil }
 
                 let key = songID as NSString
-                self.thumbnailCache.setObject(thumb, forKey: key)
+                if isSmallTier {
+                    self.smallThumbnailCache.setObject(thumb, forKey: key)
+                } else {
+                    self.thumbnailCache.setObject(thumb, forKey: key)
+                }
 
                 // Pre-calculate spine colors in background thread
-                let colors = self.extractSpineColor(from: thumb)
-                self.colorCache.setObject(SpineColors(bg: colors.bg, text: colors.text), forKey: key)
+                if self.colorCache.object(forKey: key) == nil {
+                    let colors = self.extractSpineColor(from: thumb)
+                    self.colorCache.setObject(SpineColors(bg: colors.bg, text: colors.text), forKey: key)
+                }
 
                 return thumb
             }
-            self.inFlightThumbnails[songID] = newTask
+            self.inFlightThumbnails[flightKey] = newTask
             return newTask
         }
 
         let result = await task.value
 
         withLock {
-            _ = self.inFlightThumbnails.removeValue(forKey: songID)
+            _ = self.inFlightThumbnails.removeValue(forKey: flightKey)
         }
 
         if Task.isCancelled { return nil }
@@ -243,7 +264,7 @@ public final class ArtworkLoader: @unchecked Sendable {
         guard let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             return NSImage(data: data)
         }
-        return NSImage(cgImage: cgThumb, size: NSSize(width: maxPixelSize, height: maxPixelSize))
+        return NSImage(cgImage: cgThumb, size: NSSize(width: cgThumb.width, height: cgThumb.height))
     }
 
     private func downsample(image: NSImage, maxPixelSize: CGFloat = 1200) -> NSImage {
@@ -263,7 +284,7 @@ public final class ArtworkLoader: @unchecked Sendable {
         guard let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             return image
         }
-        return NSImage(cgImage: cgThumb, size: NSSize(width: maxPixelSize, height: maxPixelSize))
+        return NSImage(cgImage: cgThumb, size: NSSize(width: cgThumb.width, height: cgThumb.height))
     }
 
     public func spineColors(for song: Song?, fallbackID: String) -> (bg: Color, text: Color) {

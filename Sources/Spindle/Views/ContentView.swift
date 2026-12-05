@@ -637,7 +637,7 @@ public struct ContentView: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(primaryInk)
                     }
-                    Text("\(library.localItemsCount) local • 0 bytes duplicated")
+                    Text("\(library.localItemsCount.formatted()) local tracks")
                         .font(.system(size: 9.5))
                         .foregroundColor(secondaryInk)
                 }

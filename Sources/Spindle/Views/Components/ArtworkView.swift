@@ -9,13 +9,18 @@ public struct ArtworkView: View {
     @State private var image: NSImage?
     @State private var loadedSongID: String?
 
+    private var requestedPixels: CGFloat {
+        size <= 64 ? 128 : max(640, ceil(size * 2.5))
+    }
+
     public init(song: Song?, cornerRadius: CGFloat = 8, size: CGFloat = 48) {
         self.song = song
         self.cornerRadius = cornerRadius
         self.size = size
 
+        let reqPixels: CGFloat = size <= 64 ? 128 : max(640, ceil(size * 2.5))
         if let s = song {
-            if size <= 400, let cached = ArtworkLoader.shared.cachedThumbnail(for: s) {
+            if size <= 400, let cached = ArtworkLoader.shared.cachedThumbnail(for: s, minPixelSize: reqPixels) {
                 _image = State(initialValue: cached)
                 _loadedSongID = State(initialValue: s.id)
             } else if let cached = ArtworkLoader.shared.cachedImage(for: s) {
@@ -30,7 +35,7 @@ public struct ArtworkView: View {
         if loadedSongID == song.id {
             return image
         }
-        if size <= 400, let cached = ArtworkLoader.shared.cachedThumbnail(for: song) {
+        if size <= 400, let cached = ArtworkLoader.shared.cachedThumbnail(for: song, minPixelSize: requestedPixels) {
             return cached
         }
         return ArtworkLoader.shared.cachedImage(for: song)
@@ -74,7 +79,7 @@ public struct ArtworkView: View {
 
         if loadedSongID == song.id && image != nil { return }
 
-        if size <= 400, let cached = ArtworkLoader.shared.cachedThumbnail(for: song) {
+        if size <= 400, let cached = ArtworkLoader.shared.cachedThumbnail(for: song, minPixelSize: requestedPixels) {
             self.image = cached
             self.loadedSongID = song.id
             return
@@ -90,7 +95,7 @@ public struct ArtworkView: View {
 
         let loaded: NSImage?
         if size <= 400 {
-            loaded = await ArtworkLoader.shared.loadThumbnail(for: song, maxPixelSize: max(120, size * 2.5))
+            loaded = await ArtworkLoader.shared.loadThumbnail(for: song, maxPixelSize: requestedPixels)
         } else {
             loaded = await ArtworkLoader.shared.loadArtwork(for: song)
         }
