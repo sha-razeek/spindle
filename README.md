@@ -1,9 +1,9 @@
 # Spindle
 
-A fast, lightweight, and tactile native macOS music player built with SwiftUI. **Spindle** is designed for music lovers who appreciate the physical experience of vinyl and album sleeves while seamlessly interfacing with their local **Apple Music Library** with **zero storage duplication**.
+A fast, lightweight, and tactile native macOS music player built with SwiftUI. **Spindle** is designed for music lovers who appreciate the physical experience of vinyl records, turntable decks, and album sleeves while seamlessly interfacing with their local **Apple Music Library** with **zero storage duplication**.
 
 <p align="center">
-  <img src="docs/screenshots/vinyl-drawer.png" alt="Spindle 3D Vinyl Drawer" width="850">
+  <img src="docs/screenshots/vinyl-drawer.png" alt="Spindle Vinyl Drawer & Floating Liquid Glass Sidebar" width="850">
 </p>
 
 ---
@@ -14,19 +14,41 @@ Spindle connects directly to your existing Apple Music library using macOS's nat
 
 - **Zero Database Duplication**: Spindle reads song metadata, album titles, artists, genres, track sequencing, and playlists directly from your existing Apple Music database.
 - **Zero Audio Duplication**: Playback streams directly from original audio files on your disk (including external hard drives and network storage) via `AVFoundation`.
-- **Zero Artwork Duplication**: Leverages cached album art directly from Apple Music's cache with fast $O(1)$ persistent ID lookups and hardware-accelerated downsampling.
+- **Zero Artwork Duplication**: Leverages cached album art directly from Apple Music's cache with fast O(1) persistent ID lookups and hardware-accelerated downsampling.
 - **Local & Lossless Playback**: Full native support for local MP3, AAC, ALAC (Apple Lossless), FLAC, WAV, AIFF, and purchased music files. *(FairPlay DRM-protected subscription streams are excluded as they cannot be decoded outside Apple's proprietary playback sandbox).*
 
 ---
 
 ## Key Features
 
-### 3D Vinyl Drawer
-- **Physical Perspective Stack**: An interactive vertical stack of album jackets tilted in true 3D space, inspired by browsing physical vinyl records in a collector's drawer.
-- **Die-Cut Sleeve Thumb Notch**: Features an authentic die-cut thumb cut-out on the right jacket opening, revealing the inner sleeve and vinyl grooves.
-- **Spinning White Vinyl LP**: On playback, a pearlescent white vinyl record with micro-etched concentric sound grooves and custom center label smoothly slides out from the sleeve and spins.
-- **Dynamic Ambient Backdrop**: The entire drawer view background dynamically morphs to reflect the palette of the currently playing album, complete with a luminous atmospheric spotlight aura.
-- **Tactile Spine Navigation**: Click any album to smoothly center it in the viewport with spring physics and automatic viewport alignment.
+### Vinyl Drawer & Floating Liquid Glass Sidebar
+- **Physical Perspective Stack**: An interactive vertical stack of album jackets tilted in true 3D space, inspired by browsing physical vinyl records in a collector's drawer, with A–Z quick-jump navigation and Name/Year sorting.
+- **Die-Cut Sleeve & Spinning White Vinyl LP**: Features a die-cut thumb notch on the jacket opening and a pearlescent white vinyl record with micro-etched grooves, custom center label, and an animated Bauhaus tonearm that swings onto the disc during playback.
+- **Floating Liquid Glass Sidebar**: Appears on launch, smoothly glides away while browsing, and reveals on left-edge hover — with one-click pinning and `Cmd + \` toggling.
+- **Cohesive Light & Dark Studio Backdrop**: Clean, airy gallery canvas that adapts gracefully to macOS Light and Dark Mode.
+
+---
+
+### Shelf View
+
+<p align="center">
+  <img src="docs/screenshots/shelf.png" alt="Spindle Shelf View" width="850">
+</p>
+
+- **Turntable Deck + Record Shelf**: Pairs a full-size interactive vinyl sleeve, spinning white LP, and animated tonearm with a horizontal shelf of uniform frosted-white acrylic LP spines.
+- **Fluid 120fps Scrubbing**: GPU-flattened spines and a direct horizontal scrubber with A–Z index let you glide smoothly through thousands of albums without stutter.
+- **Instant Inspection**: Highlight any spine to preview its cover, artist, year, and track count, or open its full tracklist with one click.
+
+---
+
+### Record Wall
+
+<p align="center">
+  <img src="docs/screenshots/record-wall.png" alt="Spindle Record Wall View" width="850">
+</p>
+
+- **Airy Studio Gallery**: Browse your albums horizontally across a clean wall with responsive Dock-style hover magnification and centered editorial typography (title, artist, and release year).
+- **Effortless Navigation**: Scroll smoothly with trackpad/mouse wheel, step with arrow keys, or jump straight to any letter using the A–Z index bar.
 
 ---
 
@@ -37,26 +59,27 @@ Spindle connects directly to your existing Apple Music library using macOS's nat
 </p>
 
 - **Waveform Spectrogram Seeker**: Visualizes the track's audio profile via high-resolution RMS audio analysis, revealing a smooth Catmull-Rom spline curve that doubles as an interactive scrubbing seeker.
-- **Dynamic Living Motion Gradients**: Ambient fluid lighting that shifts subtly with the music.
-- **Minimal, Typography-First Details**: Left-aligned tracklist and metadata without clutter or monospace typefaces.
+- **Dynamic Living Motion Gradients**: Ambient fluid lighting that shifts subtly with the currently playing artwork.
+- **Minimal, Typography-First Details**: Clean tracklist and metadata presentation without clutter.
 
 ---
 
-### Library Browsing & System Integration
+### Albums Grid, Custom Playlists & System Integration
 
 <p align="center">
   <img src="docs/screenshots/albums-grid.png" alt="Spindle Albums Grid View" width="850">
 </p>
 
 - **Library Views**:
-  - **Recently Added**: Chronological showcase for newest additions with one-click view switching.
-  - **3D Covers**: Interactive physical vinyl drawer browser with turntable deck.
-  - **Albums**: Responsive cover grid with instant album detail inspection.
-  - **Songs**: Searchable, sortable list view with real-time filtering.
+  - **Recently Added**: Chronological showcase for your newest additions.
   - **Artists**: Two-pane discography navigator.
-- **Media Keys & Control Center**: Full integration with `MPRemoteCommandCenter` (Play/Pause, Next, Previous, Scrubbing) and Touch Bar/keyboard media keys (F7, F8, F9).
-- **Now Playing Info Center**: Publishes active song title, artist, album, duration, elapsed playback time, and artwork to macOS Control Center and lock screen.
-- **Reveal in Finder**: Quickly jump straight to the source audio file in Finder.
+  - **Albums**: High-resolution responsive cover grid with Name/Year sorting and instant album detail inspection.
+  - **Songs**: Searchable, sortable list view with real-time filtering.
+  - **Record Wall**, **Shelf**, and **Vinyl Drawer**: Tactile visual browsers for exploring your collection.
+- **Custom Playlists**: Create and manage your own playlists stored locally (`~/Library/Application Support/Spindle/playlists.json`) with optional iCloud sync, drag-and-drop track reordering, auto-generated gradient artwork covers, and quick **Add to Playlist** right from the Now Playing bar.
+- **Floating Mini Player**: Compact always-on-top player window (`Cmd + Shift + M`) for effortless control while working.
+- **Media Keys & Control Center**: Full integration with `MPRemoteCommandCenter` (Play/Pause, Next, Previous, Scrubbing), keyboard media keys (F7, F8, F9), and macOS Now Playing Info Center.
+- **Reveal in Finder**: Jump straight to the source audio file on disk in Finder.
 
 ---
 
@@ -69,6 +92,8 @@ Spindle connects directly to your existing Apple Music library using macOS's nat
 | `Cmd + Left Arrow` | Previous Track |
 | `Cmd + Shift + S` | Toggle Shuffle |
 | `Cmd + Shift + R` | Cycle Repeat Mode (Off / All / One) |
+| `Cmd + Shift + M` | Toggle Mini Player |
+| `Cmd + \` | Toggle Floating Sidebar |
 
 ---
 
@@ -84,7 +109,7 @@ Because Spindle is an open-source project and is not signed with a paid Apple De
 > *"Spindle can’t be opened because Apple cannot check it for malicious software"* or *"cannot be opened because it is from an unidentified developer"*.
 
 To launch Spindle for the first time:
-- **Right-click (or Control-click)** `Spindle` in `/Applications` $\rightarrow$ click **Open** $\rightarrow$ click **Open** on the confirmation prompt. macOS will remember this approval permanently.
+- **Right-click (or Control-click)** `Spindle` in `/Applications` → click **Open** → click **Open** on the confirmation prompt. macOS will remember this approval permanently.
 - Alternatively, via **Terminal**:
   ```bash
   xattr -cr /Applications/Spindle.app
@@ -124,46 +149,63 @@ swift build -c release
 
 ```
 spindle/
-├── Package.swift                  # Swift Package Manager manifest
+├── Package.swift                          # Swift Package Manager manifest
 ├── docs/
-│   └── screenshots/               # App showcase screenshots
+│   └── screenshots/                       # App showcase screenshots
 │       ├── vinyl-drawer.png
+│       ├── shelf.png
+│       ├── record-wall.png
 │       ├── now-playing.png
 │       └── albums-grid.png
 ├── Sources/
 │   └── Spindle/
-│       ├── App.swift              # App lifecycle & global keyboard commands
+│       ├── App.swift                      # App lifecycle, menu pruning & keyboard shortcuts
 │       ├── Models/
-│       │   ├── Song.swift         # Song model wrapping ITLibMediaItem
-│       │   ├── Album.swift        # Album hierarchy & sorting
-│       │   ├── Artist.swift       # Artist discography grouping
-│       │   └── Playlist.swift     # Playlist representation
+│       │   ├── Song.swift                 # Song model wrapping ITLibMediaItem
+│       │   ├── Album.swift                # Album hierarchy & sorting
+│       │   ├── Artist.swift               # Artist discography grouping
+│       │   ├── Playlist.swift             # Apple Music playlist representation
+│       │   └── UserPlaylist.swift         # Custom Spindle playlist model
 │       ├── Services/
-│       │   ├── LibraryManager.swift     # iTunesLibrary loader & search index
-│       │   ├── AudioPlayer.swift        # AVPlayer & MPRemoteCommandCenter
-│       │   ├── ArtworkLoader.swift      # $O(1)$ artwork cache & palette extractor
-│       │   └── AudioSpectrogramLoader.swift # AVAssetReader audio wave analyzer
+│       │   ├── LibraryManager.swift       # iTunesLibrary loader & search index
+│       │   ├── AudioPlayer.swift          # AVPlayer & MPRemoteCommandCenter
+│       │   ├── ArtworkLoader.swift        # O(1) artwork cache & palette extractor
+│       │   ├── AudioSpectrogramLoader.swift # AVAssetReader audio wave analyzer
+│       │   ├── PlaylistManager.swift      # Local + iCloud JSON playlist persistence
+│       │   └── MiniPlayerController.swift # Floating mini player window controller
 │       └── Views/
-│           ├── ContentView.swift        # NavigationSplitView & sidebar
-│           ├── CoverStackView.swift     # 3D Vinyl Drawer view
+│           ├── ContentView.swift          # Floating Liquid Glass sidebar & navigation shell
+│           ├── CoverStackView.swift       # Vinyl Drawer view
+│           ├── ShelfView.swift            # Turntable deck & horizontal acrylic LP shelf
+│           ├── RecordWallView.swift       # Horizontal studio gallery wall
 │           ├── ExpandedNowPlayingView.swift # Full-screen now playing experience
-│           ├── AlbumsGridView.swift     # Standard album grid
-│           ├── AlbumDetailView.swift    # Album tracklist & details
-│           ├── SongsListView.swift      # Sortable song library table
-│           ├── ArtistsView.swift        # Artist discography view
-│           ├── PlaylistDetailView.swift # Playlist tracklist
-│           ├── NowPlayingBar.swift      # Bottom transport bar & album thumbnail
-│           ├── QueuePopoverView.swift   # Up Next queue popover
+│           ├── AlbumsGridView.swift       # Responsive album cover grid
+│           ├── AlbumDetailView.swift      # Album tracklist & details
+│           ├── SongsListView.swift        # Sortable song library table
+│           ├── ArtistsView.swift          # Artist discography view
+│           ├── RecentlyAddedView.swift    # Chronological recently added view
+│           ├── PlaylistsView.swift        # Custom playlists hub
+│           ├── PlaylistDetailView.swift   # Playlist tracklist & drag reordering
+│           ├── NowPlayingBar.swift        # Floating bottom transport capsule
+│           ├── MiniPlayerView.swift       # Compact floating mini player
+│           ├── QueuePopoverView.swift     # Up Next queue popover
 │           └── Components/
-│               ├── AlbumSlabView.swift  # 3D album slab with notch cutout
-│               ├── VinylDiscView.swift  # Spinning pearlescent white LP disc
+│               ├── AlbumSlabView.swift    # 3D album slab with notch cutout
+│               ├── ArtworkView.swift      # Cached sharp artwork renderer
+│               ├── CrateLPSlabView.swift  # Frosted acrylic LP spine for Shelf view
+│               ├── VinylDiscView.swift    # Spinning pearlescent white LP disc
+│               ├── TonearmView.swift      # Animated Bauhaus tonearm
+│               ├── TurntableDeckView.swift # Combined sleeve, vinyl & tonearm deck
+│               ├── PlaylistCoverView.swift # Auto-generated gradient playlist cover
+│               ├── AddToPlaylistPopoverView.swift # Quick add-to-playlist popover
 │               └── SpectrogramSeekerView.swift # Catmull-Rom spline wave seeker
 ├── Resources/
-│   ├── Info.plist                 # Bundle metadata & permissions
-│   └── AppIcon.icns               # Top-down turntable app icon
+│   ├── Info.plist                         # Bundle metadata & permissions
+│   └── AppIcon.icns                       # Top-down turntable app icon
 └── scripts/
-    ├── build_app.sh               # Build, bundle, and sign script
-    └── generate_icon.swift        # App icon generator
+    ├── build_app.sh                       # Build, bundle, and sign script
+    ├── create_dmg.sh                      # Styled DMG packager
+    └── generate_icon.swift                # App icon generator
 ```
 
 ---
