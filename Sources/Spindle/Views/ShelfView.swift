@@ -810,15 +810,11 @@ public struct ShelfView: View {
     ]
 
     private static let spineFonts: [(title: Font, artist: Font)] = [
-        // 1. Classic Swiss Sans
+        // 1. Classic Swiss Sans (SF Pro)
         (.system(size: 15.0, weight: .bold, design: .default), .system(size: 13.0, weight: .regular, design: .default)),
-        // 2. Editorial Serif
+        // 2. Editorial Serif (New York)
         (.system(size: 15.0, weight: .bold, design: .serif), .system(size: 13.0, weight: .regular, design: .serif)),
-        // 3. Condensed Grotesk
-        (.custom("AvenirNextCondensed-DemiBold", size: 17.0), .custom("AvenirNextCondensed-Regular", size: 15.0)),
-        // 4. Geometric Futura
-        (.custom("Futura-Bold", size: 14.0), .custom("Futura-Medium", size: 12.5)),
-        // 5. Rounded Modern
+        // 3. Rounded Modern (SF Pro Rounded)
         (.system(size: 14.5, weight: .semibold, design: .rounded), .system(size: 12.5, weight: .regular, design: .rounded)),
     ]
 
