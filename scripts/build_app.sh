@@ -34,6 +34,12 @@ if [ -f "Resources/tonearm.png" ]; then
     cp "Resources/tonearm.png" "$RESOURCES_DIR/tonearm.png"
 fi
 
+# Copy Bundled Fonts (Allo)
+if [ -d "Resources/Fonts" ]; then
+    mkdir -p "$RESOURCES_DIR/Fonts"
+    cp -R Resources/Fonts/* "$RESOURCES_DIR/Fonts/"
+fi
+
 # Code sign ad-hoc
 echo "==> Code signing application bundle..."
 codesign --force --deep -s - "$APP_DIR"

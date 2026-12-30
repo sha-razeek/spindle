@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreText
 
 @main
 struct SpindleApp: App {
@@ -60,6 +61,7 @@ struct SpindleApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.registerBundledFonts()
         NSWindow.allowsAutomaticWindowTabbing = false
         NSApplication.shared.setActivationPolicy(.regular)
 
@@ -82,6 +84,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         return false // Stay running in background for audio playback like Apple Music!
+    }
+
+    private static func registerBundledFonts() {
+        let candidateDirs: [URL] = [
+            Bundle.main.resourceURL?.appendingPathComponent("Fonts"),
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources/Fonts")
+        ].compactMap { $0 }
+
+        for dir in candidateDirs {
+            guard let files = try? FileManager.default.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: nil
+            ) else { continue }
+            for file in files where file.pathExtension.lowercased() == "otf" || file.pathExtension.lowercased() == "ttf" {
+                CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+            }
+        }
     }
 
     private func pruneUnnecessaryMenuItems() {

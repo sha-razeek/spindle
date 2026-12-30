@@ -7,6 +7,7 @@ private struct ShelfSpineStyle {
     let bgColor: Color
     let textColor: Color
     let isDark: Bool
+    let hasArtworkColor: Bool
     let titleFont: Font
     let artistFont: Font
 }
@@ -711,7 +712,7 @@ public struct ShelfView: View {
                     displayTitle: album.title.localizedCapitalized,
                     trackBadge: String(format: "%02d", album.trackCount),
                     tooltip: "\(album.title) — \(album.artistName)",
-                    style: Self.spineStyle(for: album.id)
+                    style: Self.spineStyle(for: album)
                 )
             )
             for s in album.songs {
@@ -810,22 +811,42 @@ public struct ShelfView: View {
     ]
 
     private static let spineFonts: [(title: Font, artist: Font)] = [
-        // 1. Classic Swiss Sans (SF Pro)
+        // 1. Allo Bold / Regular
+        (.custom("Allo-Bold", size: 15.0), .custom("Allo-Regular", size: 13.0)),
+        // 2. Allo Black / Medium
+        (.custom("Allo-Black", size: 14.5), .custom("Allo-Medium", size: 12.5)),
+        // 3. Allo Bold Oblique / Oblique
+        (.custom("Allo-BoldOblique", size: 15.0), .custom("Allo-Oblique", size: 13.0)),
+        // 4. Allo SemiBold / Regular
+        (.custom("Allo-SemiBold", size: 15.0), .custom("Allo-Regular", size: 13.0)),
+        // 5. Classic Swiss Sans (SF Pro)
         (.system(size: 15.0, weight: .bold, design: .default), .system(size: 13.0, weight: .regular, design: .default)),
-        // 2. Editorial Serif (New York)
-        (.system(size: 15.0, weight: .bold, design: .serif), .system(size: 13.0, weight: .regular, design: .serif)),
-        // 3. Rounded Modern (SF Pro Rounded)
+        // 6. Rounded Modern (SF Pro Rounded)
         (.system(size: 14.5, weight: .semibold, design: .rounded), .system(size: 12.5, weight: .regular, design: .rounded)),
     ]
 
-    private static func spineStyle(for albumID: String) -> ShelfSpineStyle {
-        let h = stableHash(albumID)
-        let colorEntry = spinePalette[Int(h % UInt64(spinePalette.count))]
+    private static func spineStyle(for album: Album) -> ShelfSpineStyle {
+        let h = stableHash(album.id)
         let fontEntry = spineFonts[Int((h >> 16) % UInt64(spineFonts.count))]
+        let song = album.representativeSong ?? album.songs.first
+
+        if let cached = ArtworkLoader.shared.cachedSpineColor(for: song) {
+            return ShelfSpineStyle(
+                bgColor: cached.bg,
+                textColor: cached.text,
+                isDark: cached.isDark,
+                hasArtworkColor: true,
+                titleFont: fontEntry.title,
+                artistFont: fontEntry.artist
+            )
+        }
+
+        let colorEntry = spinePalette[Int(h % UInt64(spinePalette.count))]
         return ShelfSpineStyle(
             bgColor: colorEntry.bg,
             textColor: colorEntry.text,
             isDark: colorEntry.isDark,
+            hasArtworkColor: false,
             titleFont: fontEntry.title,
             artistFont: fontEntry.artist
         )
@@ -882,6 +903,7 @@ private struct ShelfSpineStripView: View, Equatable {
                             if isExpanded {
                                 ShelfExpandedAlbumCardView(
                                     album: entry.album,
+                                    spineStyle: entry.style,
                                     width: expandedWidth,
                                     height: baseHeight,
                                     currentSongID: currentSongID,
@@ -950,9 +972,10 @@ private struct ShelfSpineStripView: View, Equatable {
     }
 }
 
-// MARK: - Inline Maas-Style Expanded Album Card (Artwork + Tracklist right inside the Shelf)
+// MARK: - Inline Maas-Style Expanded Album Card (Artwork + Spine-Matched Tracklist Panel)
 private struct ShelfExpandedAlbumCardView: View {
     let album: Album
+    let spineStyle: ShelfSpineStyle
     let width: CGFloat
     let height: CGFloat
     let currentSongID: String?
@@ -965,6 +988,7 @@ private struct ShelfExpandedAlbumCardView: View {
 
     @State private var artwork: NSImage? = nil
     @State private var isArtworkHovered: Bool = false
+    @State private var resolvedColor: (bg: Color, text: Color, isDark: Bool)? = nil
 
     private var coverSize: CGFloat {
         min(height, width * 0.46)
@@ -974,7 +998,24 @@ private struct ShelfExpandedAlbumCardView: View {
         album.songs.count >= 7 && (width - coverSize) >= 360
     }
 
+    private var panelBG: Color {
+        resolvedColor?.bg ?? spineStyle.bgColor
+    }
+
+    private var panelText: Color {
+        resolvedColor?.text ?? spineStyle.textColor
+    }
+
+    private var isDarkPanel: Bool {
+        resolvedColor?.isDark ?? spineStyle.isDark
+    }
+
     var body: some View {
+        let fg = panelText
+        let secondaryFG = fg.opacity(isDarkPanel ? 0.68 : 0.62)
+        let subtleSurface = isDarkPanel ? Color.white.opacity(0.12) : Color.black.opacity(0.07)
+        let subtleStroke = isDarkPanel ? Color.white.opacity(0.20) : Color.black.opacity(0.14)
+
         HStack(spacing: 0) {
             // Left: Full-Height Square Album Cover
             ZStack {
@@ -984,10 +1025,10 @@ private struct ShelfExpandedAlbumCardView: View {
                         .aspectRatio(contentMode: .fill)
                 } else {
                     Rectangle()
-                        .fill(Color(white: 0.14))
+                        .fill(panelBG.opacity(0.85))
                     Image(systemName: "music.note")
                         .font(.system(size: coverSize * 0.22))
-                        .foregroundColor(.white.opacity(0.45))
+                        .foregroundColor(fg.opacity(0.45))
                 }
 
                 // Subtle play/pause overlay on hover
@@ -1018,7 +1059,7 @@ private struct ShelfExpandedAlbumCardView: View {
                 onPlayAlbum()
             }
 
-            // Right: Sleek Dark Editorial Tracklist Panel (Maas-inspired)
+            // Right: Editorial Tracklist Panel Matched to Album Spine Color
             VStack(alignment: .leading, spacing: 0) {
                 // Top Meta + "× SHELVE" Button
                 HStack(alignment: .center, spacing: 8) {
@@ -1033,7 +1074,7 @@ private struct ShelfExpandedAlbumCardView: View {
                     }
                     .font(.system(size: 10.5, weight: .semibold))
                     .tracking(0.9)
-                    .foregroundColor(Color.white.opacity(0.55))
+                    .foregroundColor(secondaryFG)
                     .lineLimit(1)
 
                     Spacer(minLength: 8)
@@ -1046,13 +1087,13 @@ private struct ShelfExpandedAlbumCardView: View {
                                 .font(.system(size: 10, weight: .bold))
                                 .tracking(0.8)
                         }
-                        .foregroundColor(Color.white.opacity(0.85))
+                        .foregroundColor(fg.opacity(0.88))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(
                             Capsule()
-                                .fill(Color.white.opacity(0.10))
-                                .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.8))
+                                .fill(subtleSurface)
+                                .overlay(Capsule().stroke(subtleStroke, lineWidth: 0.8))
                         )
                     }
                     .buttonStyle(.plain)
@@ -1062,14 +1103,14 @@ private struct ShelfExpandedAlbumCardView: View {
 
                 // Album Title & Artist
                 Text(album.title)
-                    .font(.system(size: 24, weight: .bold, design: .serif))
-                    .foregroundColor(.white)
+                    .font(.custom("Allo-Bold", size: 24))
+                    .foregroundColor(fg)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
                 Text(album.artistName)
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundColor(Color(red: 0.96, green: 0.72, blue: 0.68))
+                    .font(.custom("Allo-Medium", size: 14.5))
+                    .foregroundColor(fg.opacity(isDarkPanel ? 0.80 : 0.72))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.top, 2)
@@ -1118,12 +1159,12 @@ private struct ShelfExpandedAlbumCardView: View {
                             Text(isPlayingThisAlbum ? "Pause" : "Play Album")
                                 .font(.system(size: 12, weight: .semibold))
                         }
-                        .foregroundColor(Color(white: 0.08))
+                        .foregroundColor(isDarkPanel ? Color(white: 0.10) : Color.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
                         .background(
                             Capsule()
-                                .fill(Color(red: 0.96, green: 0.78, blue: 0.75))
+                                .fill(isDarkPanel ? Color.white.opacity(0.92) : Color(white: 0.12))
                         )
                     }
                     .buttonStyle(.plain)
@@ -1135,12 +1176,12 @@ private struct ShelfExpandedAlbumCardView: View {
                             Text("Shuffle")
                                 .font(.system(size: 11.5, weight: .medium))
                         }
-                        .foregroundColor(Color.white.opacity(0.82))
+                        .foregroundColor(fg.opacity(0.86))
                         .padding(.horizontal, 11)
                         .padding(.vertical, 6.5)
                         .background(
                             Capsule()
-                                .fill(Color.white.opacity(0.10))
+                                .fill(subtleSurface)
                         )
                     }
                     .buttonStyle(.plain)
@@ -1150,9 +1191,9 @@ private struct ShelfExpandedAlbumCardView: View {
                     Button(action: onOpenDetail) {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(Color.white.opacity(0.65))
+                            .foregroundColor(fg.opacity(0.72))
                             .frame(width: 28, height: 28)
-                            .background(Circle().fill(Color.white.opacity(0.08)))
+                            .background(Circle().fill(subtleSurface))
                     }
                     .buttonStyle(.plain)
                     .help("Open full album details")
@@ -1163,25 +1204,29 @@ private struct ShelfExpandedAlbumCardView: View {
             .padding(.vertical, 18)
             .frame(width: max(220, width - coverSize), height: height, alignment: .topLeading)
             .background(
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.11, green: 0.115, blue: 0.135),
-                        Color(red: 0.075, green: 0.08, blue: 0.095)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
+                ZStack {
+                    panelBG
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(isDarkPanel ? 0.08 : 0.28),
+                            Color.clear,
+                            Color.black.opacity(isDarkPanel ? 0.18 : 0.05)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
             )
         }
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                .stroke(isDarkPanel ? Color.white.opacity(0.18) : Color.black.opacity(0.12), lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.32), radius: 22, x: 0, y: 12)
+        .shadow(color: Color.black.opacity(0.28), radius: 22, x: 0, y: 12)
         .task(id: album.id) {
-            await loadArtwork()
+            await loadArtworkAndColor()
         }
     }
 
@@ -1194,6 +1239,8 @@ private struct ShelfExpandedAlbumCardView: View {
             trackNumber: displayNum,
             title: song.title,
             duration: song.formattedDuration,
+            textColor: panelText,
+            isDarkPanel: isDarkPanel,
             isCurrent: isCurrent,
             isPlaying: isCurrent && isPlayingThisAlbum,
             action: {
@@ -1202,15 +1249,22 @@ private struct ShelfExpandedAlbumCardView: View {
         )
     }
 
-    private func loadArtwork() async {
+    private func loadArtworkAndColor() async {
         guard let song = album.representativeSong ?? album.songs.first else { return }
+        if let cachedColor = ArtworkLoader.shared.cachedSpineColor(for: song) {
+            self.resolvedColor = cachedColor
+        }
         if let cached = ArtworkLoader.shared.cachedImage(for: song) {
             self.artwork = cached
-            return
-        }
-        if let loaded = await ArtworkLoader.shared.loadArtwork(for: song) {
+        } else if let loaded = await ArtworkLoader.shared.loadArtwork(for: song) {
             guard !Task.isCancelled else { return }
             self.artwork = loaded
+        }
+        if self.resolvedColor == nil, let color = await ArtworkLoader.shared.loadSpineColor(for: song) {
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.20)) {
+                self.resolvedColor = color
+            }
         }
     }
 }
@@ -1219,6 +1273,8 @@ private struct ShelfTrackRowButton: View {
     let trackNumber: Int
     let title: String
     let duration: String
+    let textColor: Color
+    let isDarkPanel: Bool
     let isCurrent: Bool
     let isPlaying: Bool
     var action: () -> Void
@@ -1226,28 +1282,31 @@ private struct ShelfTrackRowButton: View {
     @State private var isHovered: Bool = false
 
     var body: some View {
+        let hoverFill = isDarkPanel ? Color.white.opacity(0.10) : Color.black.opacity(0.06)
+        let activeFill = isDarkPanel ? Color.white.opacity(0.16) : Color.black.opacity(0.10)
+
         Button(action: action) {
             HStack(spacing: 8) {
                 Group {
                     if isPlaying {
                         Image(systemName: "speaker.wave.2.fill")
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(Color(red: 0.96, green: 0.72, blue: 0.68))
+                            .foregroundColor(textColor)
                     } else if isHovered {
                         Image(systemName: "play.fill")
                             .font(.system(size: 9.5, weight: .bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(textColor)
                     } else {
                         Text("\(trackNumber)")
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundColor(isCurrent ? Color(red: 0.96, green: 0.72, blue: 0.68) : Color.white.opacity(0.42))
+                            .foregroundColor(textColor.opacity(isCurrent ? 0.90 : 0.48))
                     }
                 }
                 .frame(width: 20, alignment: .trailing)
 
                 Text(title)
-                    .font(.system(size: 12.5, weight: isCurrent ? .semibold : .regular))
-                    .foregroundColor(isCurrent ? Color(red: 0.96, green: 0.78, blue: 0.75) : Color.white.opacity(0.90))
+                    .font(.system(size: 12.5, weight: isCurrent ? .bold : .regular))
+                    .foregroundColor(textColor.opacity(isCurrent ? 1.0 : 0.90))
                     .lineLimit(1)
                     .truncationMode(.tail)
 
@@ -1255,17 +1314,13 @@ private struct ShelfTrackRowButton: View {
 
                 Text(duration)
                     .font(.system(size: 11, weight: .regular, design: .monospaced))
-                    .foregroundColor(Color.white.opacity(0.48))
+                    .foregroundColor(textColor.opacity(0.55))
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 5.5)
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(
-                        isCurrent
-                            ? Color.white.opacity(0.11)
-                            : (isHovered ? Color.white.opacity(0.07) : Color.clear)
-                    )
+                    .fill(isCurrent ? activeFill : (isHovered ? hoverFill : Color.clear))
             )
             .contentShape(Rectangle())
         }
@@ -1288,6 +1343,7 @@ private struct ShelfSpineTileView: View, Equatable {
     var onOpenDetail: () -> Void
 
     @State private var isHovered: Bool = false
+    @State private var loadedColor: (bg: Color, text: Color, isDark: Bool)? = nil
 
     static func == (lhs: ShelfSpineTileView, rhs: ShelfSpineTileView) -> Bool {
         lhs.entry.id == rhs.entry.id &&
@@ -1301,6 +1357,9 @@ private struct ShelfSpineTileView: View, Equatable {
         let liftOffset: CGFloat = isHovered ? -14 : (isSelected ? -8 : 0)
         let cornerRadius: CGFloat = 5.0
         let style = entry.style
+        let bgColor = loadedColor?.bg ?? style.bgColor
+        let textColor = loadedColor?.text ?? style.textColor
+        let isDark = loadedColor?.isDark ?? style.isDark
         let textInset: CGFloat = 30
 
         ZStack {
@@ -1309,9 +1368,9 @@ private struct ShelfSpineTileView: View, Equatable {
                 .fill(
                     LinearGradient(
                         colors: [
-                            style.bgColor.opacity(style.isDark ? 0.96 : 1.0),
-                            style.bgColor,
-                            style.bgColor.opacity(style.isDark ? 0.90 : 0.96)
+                            bgColor.opacity(isDark ? 0.96 : 1.0),
+                            bgColor,
+                            bgColor.opacity(isDark ? 0.90 : 0.96)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -1323,9 +1382,9 @@ private struct ShelfSpineTileView: View, Equatable {
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(style.isDark ? 0.14 : 0.45),
+                            Color.white.opacity(isDark ? 0.14 : 0.45),
                             Color.clear,
-                            Color.black.opacity(style.isDark ? 0.22 : 0.06)
+                            Color.black.opacity(isDark ? 0.22 : 0.06)
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -1335,11 +1394,11 @@ private struct ShelfSpineTileView: View, Equatable {
             // 3. Crisp Left Specular Bevel & Right Depth Edge
             HStack(spacing: 0) {
                 Rectangle()
-                    .fill(Color.white.opacity(style.isDark ? 0.22 : 0.85))
+                    .fill(Color.white.opacity(isDark ? 0.22 : 0.85))
                     .frame(width: 2)
                 Spacer()
                 Rectangle()
-                    .fill(Color.black.opacity(style.isDark ? 0.42 : 0.14))
+                    .fill(Color.black.opacity(isDark ? 0.42 : 0.14))
                     .frame(width: 1.5)
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -1349,7 +1408,7 @@ private struct ShelfSpineTileView: View, Equatable {
                 .stroke(
                     isPlayingThis
                         ? Color.accentColor.opacity(0.85)
-                        : Color.black.opacity(style.isDark ? 0.35 : 0.14),
+                        : Color.black.opacity(isDark ? 0.35 : 0.14),
                     lineWidth: isPlayingThis ? 1.8 : 0.75
                 )
 
@@ -1358,11 +1417,11 @@ private struct ShelfSpineTileView: View, Equatable {
                 Group {
                     if isPlayingThis {
                         Circle()
-                            .fill(style.isDark ? Color.white : Color.accentColor)
+                            .fill(isDark ? Color.white : Color.accentColor)
                             .frame(width: 7, height: 7)
                     } else {
                         RoundedRectangle(cornerRadius: 1)
-                            .fill(style.textColor.opacity(0.30))
+                            .fill(textColor.opacity(0.30))
                             .frame(width: 12, height: 2)
                     }
                 }
@@ -1373,10 +1432,10 @@ private struct ShelfSpineTileView: View, Equatable {
                 (
                     Text(entry.displayTitle)
                         .font(style.titleFont)
-                        .foregroundColor(style.textColor.opacity(0.97))
+                        .foregroundColor(textColor.opacity(0.97))
                     + Text("   " + entry.displayArtist)
                         .font(style.artistFont)
-                        .foregroundColor(style.textColor.opacity(0.76))
+                        .foregroundColor(textColor.opacity(0.76))
                 )
                 .tracking(0.2)
                 .lineLimit(1)
@@ -1391,12 +1450,12 @@ private struct ShelfSpineTileView: View, Equatable {
                 // Subtle bottom catalog/track count badge
                 Text(entry.trackBadge)
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                    .foregroundColor(style.textColor.opacity(0.55))
+                    .foregroundColor(textColor.opacity(0.55))
                     .padding(.horizontal, 4.5)
                     .padding(.vertical, 2)
                     .background(
                         RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                            .stroke(style.textColor.opacity(0.22), lineWidth: 0.7)
+                            .stroke(textColor.opacity(0.22), lineWidth: 0.7)
                     )
                     .padding(.bottom, 9)
             }
@@ -1418,6 +1477,23 @@ private struct ShelfSpineTileView: View, Equatable {
         }
         .onTapGesture {
             onSelect()
+        }
+        .task(id: entry.id) {
+            guard !entry.style.hasArtworkColor, loadedColor == nil else { return }
+            guard let song = entry.album.representativeSong ?? entry.album.songs.first else { return }
+            if let cached = ArtworkLoader.shared.cachedSpineColor(for: song) {
+                loadedColor = cached
+                return
+            }
+            // Brief debounce so fast 120fps scrubbing cancels skipped spines before decoding artwork
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            guard !Task.isCancelled else { return }
+            if let extracted = await ArtworkLoader.shared.loadSpineColor(for: song) {
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.22)) {
+                    loadedColor = extracted
+                }
+            }
         }
         .contextMenu {
             Button(isPlayingThis ? "Pause" : "Play Album") {

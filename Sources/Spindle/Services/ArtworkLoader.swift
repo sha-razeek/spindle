@@ -8,9 +8,11 @@ import ImageIO
 public final class SpineColors: NSObject, @unchecked Sendable {
     public let bg: Color
     public let text: Color
-    public init(bg: Color, text: Color) {
+    public let isDark: Bool
+    public init(bg: Color, text: Color, isDark: Bool = true) {
         self.bg = bg
         self.text = text
+        self.isDark = isDark
     }
 }
 
@@ -39,6 +41,9 @@ public final class ArtworkLoader: @unchecked Sendable {
     private var itemsByPID: [UInt64: ITLibMediaItem] = [:]
     private var inFlightTasks: [String: Task<NSImage?, Never>] = [:]
     private var inFlightThumbnails: [String: Task<NSImage?, Never>] = [:]
+    private var persistedSpineColors: [String: [Double]] = [:]
+    private var spineColorSaveWorkItem: DispatchWorkItem?
+    private let spineColorSaveQueue = DispatchQueue(label: "com.sha.Spindle.spineColorSave", qos: .utility)
     private let lock = NSLock()
 
     public init() {
@@ -47,6 +52,7 @@ public final class ArtworkLoader: @unchecked Sendable {
         smallThumbnailCache.countLimit = 4000
         colorCache.countLimit = 5000
         backdropCache.countLimit = 5000
+        loadPersistedSpineColors()
     }
 
     private func withLock<T>(_ body: () -> T) -> T {
@@ -157,10 +163,9 @@ public final class ArtworkLoader: @unchecked Sendable {
                     self.thumbnailCache.setObject(thumb, forKey: key)
                 }
 
-                // Pre-calculate spine colors in background thread
+                // Pre-calculate & persist spine colors in background thread
                 if self.colorCache.object(forKey: key) == nil {
-                    let colors = self.extractSpineColor(from: thumb)
-                    self.colorCache.setObject(SpineColors(bg: colors.bg, text: colors.text), forKey: key)
+                    _ = self.storeExtractedSpineColor(from: thumb, for: songID)
                 }
 
                 return thumb
@@ -225,9 +230,8 @@ public final class ArtworkLoader: @unchecked Sendable {
                 let cacheKey = songID as NSString
                 self.cache.setObject(img, forKey: cacheKey)
 
-                // Pre-calculate colors and backdrop palette in background thread
-                let colors = self.extractSpineColor(from: img)
-                self.colorCache.setObject(SpineColors(bg: colors.bg, text: colors.text), forKey: cacheKey)
+                // Pre-calculate & persist colors and backdrop palette in background thread
+                _ = self.storeExtractedSpineColor(from: img, for: songID)
 
                 let backdrop = self.extractBackdropPalette(from: img)
                 self.backdropCache.setObject(backdrop, forKey: cacheKey)
@@ -288,24 +292,70 @@ public final class ArtworkLoader: @unchecked Sendable {
     }
 
     public func spineColors(for song: Song?, fallbackID: String) -> (bg: Color, text: Color) {
-        guard let song = song else {
-            return defaultPalette(for: fallbackID)
-        }
-        let key = song.id as NSString
-        if let cached = colorCache.object(forKey: key) {
+        if let cached = cachedSpineColor(for: song) {
             return (cached.bg, cached.text)
-        }
-        if let image = cache.object(forKey: key) {
-            let colors = extractSpineColor(from: image)
-            colorCache.setObject(SpineColors(bg: colors.bg, text: colors.text), forKey: key)
-            return colors
         }
         return defaultPalette(for: fallbackID)
     }
 
-    public func extractSpineColor(from image: NSImage) -> (bg: Color, text: Color) {
+    /// O(1) non-blocking lookup for an album's cover-derived spine color from memory or disk cache.
+    public func cachedSpineColor(for song: Song?) -> (bg: Color, text: Color, isDark: Bool)? {
+        guard let song = song else { return nil }
+        let key = song.id as NSString
+        if let cached = colorCache.object(forKey: key) {
+            return (cached.bg, cached.text, cached.isDark)
+        }
+        if let rgb = withLock({ persistedSpineColors[song.id] }), rgb.count == 3 {
+            let result = Self.makeSpineColorTuple(r: rgb[0], g: rgb[1], b: rgb[2])
+            colorCache.setObject(SpineColors(bg: result.bg, text: result.text, isDark: result.isDark), forKey: key)
+            return result
+        }
+        if let image = cache.object(forKey: key) ?? thumbnailCache.object(forKey: key) ?? smallThumbnailCache.object(forKey: key) {
+            return storeExtractedSpineColor(from: image, for: song.id)
+        }
+        return nil
+    }
+
+    /// Lazily decodes a tiny 64px thumbnail in the background, extracts a rich spine color, and persists it to disk.
+    public func loadSpineColor(for song: Song) async -> (bg: Color, text: Color, isDark: Bool)? {
+        if let cached = cachedSpineColor(for: song) {
+            return cached
+        }
+        if Task.isCancelled { return nil }
+        guard let thumb = await loadThumbnail(for: song, maxPixelSize: 64) else {
+            return nil
+        }
+        if Task.isCancelled { return nil }
+        return storeExtractedSpineColor(from: thumb, for: song.id)
+    }
+
+    private func storeExtractedSpineColor(from image: NSImage, for songID: String) -> (bg: Color, text: Color, isDark: Bool) {
+        let rgb = extractDominantSpineRGB(from: image)
+        let result = Self.makeSpineColorTuple(r: rgb.r, g: rgb.g, b: rgb.b)
+        colorCache.setObject(SpineColors(bg: result.bg, text: result.text, isDark: result.isDark), forKey: songID as NSString)
+        let shouldSave = withLock { () -> Bool in
+            if persistedSpineColors[songID] == nil {
+                persistedSpineColors[songID] = [rgb.r, rgb.g, rgb.b]
+                return true
+            }
+            return false
+        }
+        if shouldSave {
+            scheduleSpineColorSave()
+        }
+        return result
+    }
+
+    private static func makeSpineColorTuple(r: Double, g: Double, b: Double) -> (bg: Color, text: Color, isDark: Bool) {
+        let lum = 0.299 * r + 0.587 * g + 0.114 * b
+        let isDark = lum <= 0.56
+        let textColor = isDark ? Color.white.opacity(0.96) : Color(white: 0.10)
+        return (Color(red: r, green: g, blue: b), textColor, isDark)
+    }
+
+    private func extractDominantSpineRGB(from image: NSImage) -> (r: Double, g: Double, b: Double) {
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            return (.gray, .white)
+            return (0.20, 0.22, 0.26)
         }
 
         let width = 16
@@ -322,42 +372,93 @@ public final class ArtworkLoader: @unchecked Sendable {
             space: colorSpace,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else {
-            return (.gray, .white)
+            return (0.20, 0.22, 0.26)
         }
 
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-        var totalR: CGFloat = 0
-        var totalG: CGFloat = 0
-        var totalB: CGFloat = 0
-        var count: CGFloat = 0
+        // Weight pixels mildly by saturation so colorful album covers yield recognizable,
+        // vibrant spine hues instead of muddy gray averages, while B&W covers remain clean.
+        var weightedR: Double = 0
+        var weightedG: Double = 0
+        var weightedB: Double = 0
+        var totalWeight: Double = 0
 
-        // Sample the top rows (y: 10 to 15, where y=15 is the top edge in CGContext)
-        for y in 10..<height {
+        for y in 0..<height {
             for x in 0..<width {
                 let offset = (y * width + x) * 4
-                let a = CGFloat(rawData[offset + 3]) / 255.0
-                if a > 0.1 {
-                    totalR += CGFloat(rawData[offset]) / 255.0 / a
-                    totalG += CGFloat(rawData[offset + 1]) / 255.0 / a
-                    totalB += CGFloat(rawData[offset + 2]) / 255.0 / a
-                    count += 1
-                }
+                let a = Double(rawData[offset + 3]) / 255.0
+                guard a > 0.15 else { continue }
+                let r = min(1.0, Double(rawData[offset]) / 255.0 / a)
+                let g = min(1.0, Double(rawData[offset + 1]) / 255.0 / a)
+                let b = min(1.0, Double(rawData[offset + 2]) / 255.0 / a)
+
+                let maxC = max(r, max(g, b))
+                let minC = min(r, min(g, b))
+                let sat = maxC > 0.001 ? (maxC - minC) / maxC : 0.0
+                let weight = 0.25 + sat * sat * 2.2
+
+                weightedR += r * weight
+                weightedG += g * weight
+                weightedB += b * weight
+                totalWeight += weight
             }
         }
 
-        guard count > 0 else { return (.gray, .white) }
+        guard totalWeight > 0 else { return (0.20, 0.22, 0.26) }
+        return (
+            r: min(1.0, max(0.0, weightedR / totalWeight)),
+            g: min(1.0, max(0.0, weightedG / totalWeight)),
+            b: min(1.0, max(0.0, weightedB / totalWeight))
+        )
+    }
 
-        let r = totalR / count
-        let g = totalG / count
-        let b = totalB / count
+    private static var spineColorCacheURL: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let dir = appSupport.appendingPathComponent("Spindle", isDirectory: true)
+        return dir.appendingPathComponent("spine-colors.json")
+    }
 
-        // Perceived luminance formula (ITU-R BT.601)
-        let lum = 0.299 * r + 0.587 * g + 0.114 * b
-        let isLight = lum > 0.55
+    private func loadPersistedSpineColors() {
+        let url = Self.spineColorCacheURL
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([String: [Double]].self, from: data) else {
+            return
+        }
+        withLock {
+            self.persistedSpineColors = decoded
+        }
+    }
 
-        let textColor = isLight ? Color.black.opacity(0.88) : Color.white.opacity(0.95)
-        return (Color(red: r, green: g, blue: b), textColor)
+    private func scheduleSpineColorSave() {
+        spineColorSaveQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.spineColorSaveWorkItem?.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                guard let self = self else { return }
+                let snapshot = self.withLock { self.persistedSpineColors }
+                let url = Self.spineColorCacheURL
+                do {
+                    try FileManager.default.createDirectory(
+                        at: url.deletingLastPathComponent(),
+                        withIntermediateDirectories: true
+                    )
+                    let data = try JSONEncoder().encode(snapshot)
+                    try data.write(to: url, options: .atomic)
+                } catch {
+                    // Best-effort cache write
+                }
+            }
+            self.spineColorSaveWorkItem = item
+            self.spineColorSaveQueue.asyncAfter(deadline: .now() + 1.5, execute: item)
+        }
+    }
+
+    public func extractSpineColor(from image: NSImage) -> (bg: Color, text: Color) {
+        let rgb = extractDominantSpineRGB(from: image)
+        let result = Self.makeSpineColorTuple(r: rgb.r, g: rgb.g, b: rgb.b)
+        return (result.bg, result.text)
     }
 
     public func defaultPalette(for id: String) -> (bg: Color, text: Color) {
