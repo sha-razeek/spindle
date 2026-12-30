@@ -43,42 +43,52 @@ public final class LibraryManager: ObservableObject {
         errorMessage = nil
 
         do {
-            let lib = try await Task.detached(priority: .userInitiated) { () -> ITLibrary in
-                return try ITLibrary(apiVersion: "1.0")
-            }.value
+            // Perform ITLibrary init AND per-item XPC property reads completely off the main thread
+            // so the UI never freezes while macOS AMPLibraryAgent responds.
+            let loaded = try await Task.detached(priority: .userInitiated) { () -> (
+                lib: ITLibrary,
+                totalItems: Int,
+                localCount: Int,
+                parsedSongs: [Song],
+                lookup: [UInt64: Song]
+            ) in
+                let lib = try ITLibrary(apiVersion: "1.0")
+                ArtworkLoader.shared.setLibrary(lib)
+                let allItems = lib.allMediaItems
+                var parsedSongs: [Song] = []
+                parsedSongs.reserveCapacity(allItems.count)
+                var localCount = 0
 
-            self.rawLibrary = lib
-            ArtworkLoader.shared.setLibrary(lib)
-
-            var parsedSongs: [Song] = []
-            var localCount = 0
-
-            for item in lib.allMediaItems {
-                // Keep only music items
-                if item.mediaKind == .kindSong {
-                    let song = Song(from: item)
-                    parsedSongs.append(song)
-                    if song.isPlayableLocally {
-                        localCount += 1
+                for item in allItems {
+                    if item.mediaKind == .kindSong {
+                        let song = Song(from: item)
+                        parsedSongs.append(song)
+                        if song.isPlayableLocally {
+                            localCount += 1
+                        }
                     }
                 }
-            }
 
-            self.totalAppleMusicItems = lib.allMediaItems.count
-            self.localItemsCount = localCount
-            self.allLoadedSongs = parsedSongs
-            var lookup: [UInt64: Song] = [:]
-            lookup.reserveCapacity(parsedSongs.count)
-            for song in parsedSongs {
-                if let existing = lookup[song.persistentID] {
-                    if !existing.isPlayableLocally && song.isPlayableLocally {
+                var lookup: [UInt64: Song] = [:]
+                lookup.reserveCapacity(parsedSongs.count)
+                for song in parsedSongs {
+                    if let existing = lookup[song.persistentID] {
+                        if !existing.isPlayableLocally && song.isPlayableLocally {
+                            lookup[song.persistentID] = song
+                        }
+                    } else {
                         lookup[song.persistentID] = song
                     }
-                } else {
-                    lookup[song.persistentID] = song
                 }
-            }
-            self.songsByPersistentID = lookup
+
+                return (lib, allItems.count, localCount, parsedSongs, lookup)
+            }.value
+
+            self.rawLibrary = loaded.lib
+            self.totalAppleMusicItems = loaded.totalItems
+            self.localItemsCount = loaded.localCount
+            self.allLoadedSongs = loaded.parsedSongs
+            self.songsByPersistentID = loaded.lookup
 
             self.rebuildCollections()
 
