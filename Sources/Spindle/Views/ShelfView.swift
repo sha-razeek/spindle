@@ -815,13 +815,21 @@ public struct ShelfView: View {
         (.custom("Allo-Bold", size: 15.0), .custom("Allo-Regular", size: 13.0)),
         // 2. Allo Black / Medium
         (.custom("Allo-Black", size: 14.5), .custom("Allo-Medium", size: 12.5)),
-        // 3. Allo Bold Oblique / Oblique
-        (.custom("Allo-BoldOblique", size: 15.0), .custom("Allo-Oblique", size: 13.0)),
-        // 4. Allo SemiBold / Regular
+        // 3. Allo SemiBold / Regular
         (.custom("Allo-SemiBold", size: 15.0), .custom("Allo-Regular", size: 13.0)),
-        // 5. Classic Swiss Sans (SF Pro)
+        // 4. Parkinsans (Google Fonts variable)
+        (.custom("Parkinsans", size: 14.5).weight(.bold), .custom("Parkinsans", size: 12.5).weight(.regular)),
+        // 5. Didact Gothic (Google Fonts)
+        (.custom("DidactGothic-Regular", size: 15.5), .custom("DidactGothic-Regular", size: 13.0)),
+        // 6. Gabarito (Google Fonts variable)
+        (.custom("Gabarito", size: 15.5).weight(.bold), .custom("Gabarito", size: 13.5).weight(.regular)),
+        // 7. Wix Madefor Display (Google Fonts variable)
+        (.custom("Wix Madefor Display", size: 15.0).weight(.bold), .custom("Wix Madefor Display", size: 13.0).weight(.regular)),
+        // 8. Alata (Google Fonts)
+        (.custom("Alata-Regular", size: 15.0), .custom("Alata-Regular", size: 13.0)),
+        // 9. Classic Swiss Sans (SF Pro)
         (.system(size: 15.0, weight: .bold, design: .default), .system(size: 13.0, weight: .regular, design: .default)),
-        // 6. Rounded Modern (SF Pro Rounded)
+        // 10. Rounded Modern (SF Pro Rounded)
         (.system(size: 14.5, weight: .semibold, design: .rounded), .system(size: 12.5, weight: .regular, design: .rounded)),
     ]
 
